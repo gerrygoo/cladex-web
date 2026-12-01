@@ -189,6 +189,9 @@ func (h *PriceLists) build(w http.ResponseWriter, r *http.Request) *priceListSta
 		}
 	}
 	st.view.Margin = st.margin.picker
+	if st.margin.picker.Custom && st.margin.picker.HasKgPrice && form.Get("margin_edited") == "copper" {
+		st.view.MarginEdited = "copper"
+	}
 	st.view.Totals = computeQuoteTotals(st.lines)
 	st.view.ShowKg = views.ShowsKg(*st.quote)
 	st.view.ValidUntil = store.ValidUntil(time.Now().In(store.LocationFromContext(ctx)), qt.ValidityDays)

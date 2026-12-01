@@ -99,7 +99,12 @@ PDF. Las de un lead también aparecen en su página.
    quieras (p. ej. `1000` metros) para que la lista muestre ese total; pon `0` para
    quitar un producto.
 3. Elige el **Margen**. Para uno que no está en la lista, elige **Otro margen** y escribe
-   el porcentaje en **Otro margen (%)**, que aparece al elegirlo.
+   el porcentaje en **Otro margen (%)**, que aparece al elegirlo. En las listas de CCS y
+   Alumoclad, junto al margen siempre ves el **precio por kg** que resulta (p. ej.
+   *Precio CCS 30% ($/kg)*), y con **Otro margen** puedes escribir el **Margen (%)** o ese
+   precio: el otro se calcula solo y los precios salen exactos con el que escribiste. Si
+   los productos de Alumoclad de la lista tienen distinto costo por kg, solo se puede
+   escribir el margen. El PDF no muestra el margen ni el precio por kg.
 4. Si los términos de ese tipo llevan tiempo de entrega, escríbelo.
 5. Revisa **Para** (desde un lead ya viene su nombre) y haz clic en **Recalcular** para
    ver los precios.

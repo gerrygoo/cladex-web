@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gerrygoo/cladex-web/internal/money"
 	"github.com/gerrygoo/cladex-web/internal/store"
 	"github.com/gerrygoo/cladex-web/internal/views"
 )
@@ -126,5 +127,105 @@ func TestPriceListCCS(t *testing.T) {
 	rec = doForm(t, a, userID, h.Build, "POST", "/listas-de-precios/nueva", nil, f, false)
 	if body := rec.Body.String(); !strings.Contains(body, "55.14") {
 		t.Errorf("Otro margen 50%% didn't price to $55.14")
+	}
+}
+
+// On a QCCS list every margin shows its price per kg, and Otro margen takes either the
+// percentage or that price. The one typed stays exact through Recalcular and Generar PDF:
+// the percentage is shown rounded, and pricing from it would change the list (#85).
+func TestPriceListKgPrice(t *testing.T) {
+	a := newTestAuth(t)
+	q := newTestQuotes(t, a)
+	h := NewPriceLists(q)
+	userID := createTestUser(t, a, "vendedor1", "vendedor", "hunter2")
+	seedQuoteBuilderFixtures(t, a)
+	ccsID, _ := seedCCSProduct(t, a)
+	ctx := context.Background()
+	qsID, _ := a.store.QuoteTypeIDByPrefix(ctx, "QS")
+	ccsMargin := typeMarginOption(t, a, "QS", "CCS & AC")
+	f := url.Values{"tipo": {strconv.FormatInt(qsID, 10)}, "margin_option_id": {strconv.FormatInt(ccsMargin.ID, 10)},
+		"qty_" + strconv.FormatInt(ccsID, 10): {"1"}}
+	build := func(wants ...string) {
+		t.Helper()
+		rec := doForm(t, a, userID, h.Build, "POST", "/listas-de-precios/nueva", nil, f, false)
+		for _, want := range wants {
+			if body := rec.Body.String(); rec.Code != http.StatusOK || !strings.Contains(body, want) {
+				t.Errorf("list = %d, missing %q:\n%s", rec.Code, want, body)
+			}
+		}
+	}
+
+	// A menu option: $160 / (1 − 0.2955) = $227.11, read-only.
+	build(`<span id="margin-custom">`, `data-copper-cost="160"`, "Precio CCS 30% ($/kg)", `id="copper-price" value="227.11" size="9" readonly`)
+
+	// Otro margen by percentage: $160 / (1 − 0.2795) = $222.07.
+	f.Set("margin_option_id", "custom")
+	f.Set("margin_edited", "pct")
+	f.Set("margin_pct", "27.95")
+	build(`id="copper-price" value="222.07"`, `id="margin-edited" value=""`)
+
+	// By price per kg: 0.1723 kg × $200.03 = $34.47 a metre. The 20.01% it shows would
+	// give $34.46. The page keeps saying the price was typed, so posting it again as it
+	// is (what the browser does next) prices the same.
+	f.Set("margin_edited", "copper")
+	f.Set("copper_price", "200.03")
+	f.Set("margin_pct", "20.01")
+	build("34.47", `name="margin_pct" id="margin-pct" value="20.01"`, `id="copper-price" value="200.03"`, `id="margin-edited" value="copper"`)
+	build("34.47", `id="margin-edited" value="copper"`)
+	f.Set("generar", "1")
+	if rec := doForm(t, a, userID, h.Build, "POST", "/listas-de-precios/nueva", nil, f, false); rec.Code != http.StatusSeeOther {
+		t.Fatalf("Generar = %d: %s", rec.Code, rec.Body.String())
+	}
+	if lists, err := a.store.ListPriceLists(ctx, 0); err != nil || len(lists) != 1 || lists[0].MarginMicros != 200_120 {
+		t.Errorf("kept list = %+v, %v; want the price's own margin, 20.012%%", lists, err)
+	}
+	f.Del("generar")
+
+	// A price at or below the cost is refused and stays as typed, still the one edited.
+	f.Set("copper_price", "150")
+	build(`id="copper-price" value="150"`, `id="margin-edited" value="copper"`, `<p class="error">`)
+
+	// Familias not priced per kg don't have the field.
+	qaID, _ := a.store.QuoteTypeIDByPrefix(ctx, "QA")
+	rec := doForm(t, a, userID, h.NewPage, "GET", "/listas-de-precios/nueva?tipo="+strconv.FormatInt(qaID, 10), nil, nil, false)
+	if body := rec.Body.String(); strings.Contains(body, "copper-price") || strings.Contains(body, "$/kg") {
+		t.Error("a QA list shows a price per kg")
+	}
+}
+
+// QALC works the same, against its products' own cost per kg; with different costs there
+// is no single price per kg, and the page says why.
+func TestPriceListKgPriceQALC(t *testing.T) {
+	a := newTestAuth(t)
+	q := newTestQuotes(t, a)
+	h := NewPriceLists(q)
+	userID := createTestUser(t, a, "vendedor1", "vendedor", "hunter2")
+	seedQuoteBuilderFixtures(t, a)
+	ctx := context.Background()
+	familyID := createQGFamily(t, a, "Cable Alumoclad", "Precios en pesos mexicanos (MXN), no incluyen IVA")
+	add := func(sku string, cost money.Micros) string {
+		kg := money.Micros(389_600)
+		id, err := a.store.CreateProduct(ctx, store.Product{FamilyID: familyID, SKU: sku, Description: sku, CostMicros: &cost, KgPerMMicros: &kg})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return "qty_" + strconv.FormatInt(id, 10)
+	}
+	qgID, _ := a.store.QuoteTypeIDByPrefix(ctx, "QG")
+	// $110/kg × 0.3896 kg = $42.86 a metre.
+	f := url.Values{"tipo": {strconv.FormatInt(qgID, 10)}, "margin_option_id": {"custom"}, "margin_edited": {"copper"},
+		"copper_price": {"110"}, add("ALC-1", 95_000_000): {"1"}}
+	body := doForm(t, a, userID, h.Build, "POST", "/listas-de-precios/nueva", nil, f, false).Body.String()
+	for _, want := range []string{"Precio Alumoclad ($/kg)", `data-copper-cost="95"`, `id="copper-price" value="110"`, "42.86"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("QG list missing %q:\n%s", want, body)
+		}
+	}
+
+	f.Set(add("ALC-2", 99_000_000), "1")
+	f.Set("margin_pct", "10")
+	body = doForm(t, a, userID, h.Build, "POST", "/listas-de-precios/nueva", nil, f, false).Body.String()
+	if !strings.Contains(body, mixedKgCostHint) || strings.Contains(body, `id="copper-price"`) {
+		t.Errorf("a QG list of mixed costs per kg:\n%s", body)
 	}
 }

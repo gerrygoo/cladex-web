@@ -32,6 +32,11 @@ type PriceListBuilder struct {
 	DeliveryTime     string
 	AsksDeliveryTime bool
 	Margin           MarginPicker
+	// MarginEdited is which Otro margen field the typed margin came from: "copper" for
+	// the price per kg, else "". Nothing is saved between recalculations, so the form
+	// carries it: otherwise the next post would re-read the margin from the percentage,
+	// which is shown rounded, and change the prices (#85).
+	MarginEdited string
 	Rows             []PriceListRow
 	Totals           pricing.Totals
 	ShowKg           bool
@@ -163,9 +168,11 @@ templ PriceListBuilderPage(b PriceListBuilder, user *NavUser) {
 				Para
 				<input type="text" name="para" value={ b.Recipient } placeholder="p. ej. Juan Pérez · Eléctrica Norte"/>
 			</label>
-			// "Otro margen (%)" only shows while Otro margen is picked; margin.js (the
-			// quote builder's) shows it and fills it in as the margin changes (#85).
-			<div class="margin-controls" id="margin-controls">
+			// "Otro margen (%)" only shows while Otro margen is picked, except where the
+			// margin can also be typed as a price per kg (QCCS, QALC): there both fields
+			// always show, read-only for a menu option, as in the quote builder, whose
+			// margin.js keeps them in step (#85).
+			<div class="margin-controls" id="margin-controls" data-copper-cost={ b.Margin.KgCost }>
 				<label>
 					Margen
 					<select name="margin_option_id" id="margin-select">
@@ -178,13 +185,26 @@ templ PriceListBuilderPage(b PriceListBuilder, user *NavUser) {
 						<option value={ CustomMarginValue } selected?={ b.Margin.Custom }>{ b.Margin.CustomOptionLabel() }</option>
 					</select>
 				</label>
-				<span id="margin-custom" hidden?={ !b.Margin.Custom }>
-					<input type="hidden" name="margin_edited" id="margin-edited" value=""/>
+				<span id="margin-custom" hidden?={ !b.Margin.Custom && !b.Margin.HasKgPrice }>
+					<input type="hidden" name="margin_edited" id="margin-edited" value={ b.MarginEdited }/>
 					<label>
-						Otro margen (%)
+						if b.Margin.HasKgPrice {
+							Margen (%)
+						} else {
+							Otro margen (%)
+						}
 						<input type="text" inputmode="decimal" name="margin_pct" id="margin-pct" value={ customPctValue(b.Margin) } size="6" readonly?={ !b.Margin.Custom }/>
 					</label>
+					if b.Margin.HasKgPrice {
+						<label>
+							{ b.Margin.KgPriceLabel() }
+							<input type="text" inputmode="decimal" name="copper_price" id="copper-price" value={ b.Margin.KgPrice } size="9" readonly?={ !b.Margin.Custom }/>
+						</label>
+					}
 				</span>
+				if b.Margin.KgPriceHint != "" {
+					<p class="hint">{ b.Margin.KgPriceHint }</p>
+				}
 				if b.Margin.Error != "" {
 					<p class="error">{ b.Margin.Error }</p>
 				}
