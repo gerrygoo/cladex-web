@@ -50,6 +50,17 @@ func TestLeadsFlow(t *testing.T) {
 		t.Fatalf("Page = %d", rec.Code)
 	}
 
+	// Emilio's order (#82): what's sent to the lead, then seguimiento, its data, and last
+	// what it becomes.
+	last := 0
+	for _, section := range []string{`<dl class="quote-info">`, `id="listas"`, `id="historial"`, `id="datos"`, `id="convertir"`} {
+		at := strings.Index(rec.Body.String(), section)
+		if at <= last {
+			t.Errorf("lead page: %s is missing or out of order", section)
+		}
+		last = at
+	}
+
 	rec = doForm(t, a, vendedorID, h.Seguimiento, "POST", "/leads/"+id+"/seguimiento", idPath, url.Values{"proximo_seguimiento": {"2026-12-15"}}, false)
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Errorf("follow-up without a comment = %d", rec.Code)

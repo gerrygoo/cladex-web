@@ -287,23 +287,6 @@ templ LeadPage(d LeadPageData, user *NavUser) {
 				</dd>
 			}
 		</dl>
-		if l.Open() {
-			<section id="convertir">
-				<h2>Convertir en proyecto</h2>
-				<p>{ convertHint(l) }</p>
-				<form method="post" action={ templ.URL(leadPath(l.ID) + "/convertir") } class="stage-form">
-					<label>
-						Tipo de cotización
-						<select name="tipo" required>
-							for _, t := range d.Types {
-								<option value={ strconv.FormatInt(t.ID, 10) }>{ t.Prefix }{ tipoNameSuffix(t) }</option>
-							}
-						</select>
-					</label>
-					<button type="submit" class="primary">Convertir en proyecto</button>
-				</form>
-			</section>
-		}
 		<section id="listas">
 			<h2>Listas de precios</h2>
 			if l.Open() && len(d.ListTypes) > 0 {
@@ -369,6 +352,23 @@ templ LeadPage(d LeadPageData, user *NavUser) {
 				</form>
 			</details>
 		</section>
+		if l.Open() {
+			<section id="convertir">
+				<h2>Convertir en proyecto</h2>
+				<p>{ convertHint(l) }</p>
+				<form method="post" action={ templ.URL(leadPath(l.ID) + "/convertir") } class="stage-form">
+					<label>
+						Tipo de cotización
+						<select name="tipo" required>
+							for _, t := range d.Types {
+								<option value={ strconv.FormatInt(t.ID, 10) }>{ t.Prefix }{ tipoNameSuffix(t) }</option>
+							}
+						</select>
+					</label>
+					<button type="submit" class="primary">Convertir en proyecto</button>
+				</form>
+			</section>
+		}
 	}
 }
 

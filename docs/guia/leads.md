@@ -70,7 +70,8 @@ dice de qué lead viene. El lead queda como *Convertido en proyecto*, con su his
 
 Una **lista de precios** es un PDF con todos los productos de una familia, con su precio
 al margen que elijas, su vigencia y los términos y condiciones de su tipo de cotización.
-Los precios se calculan igual que en una cotización de ese tipo. Todo va en pesos (MXN).
+Puedes usar los márgenes predeterminados de la familia u **Otro margen**, y los precios
+se calculan igual que en una cotización de ese tipo. Todo va en pesos (MXN).
 
 - **CCA**: precio por metro.
 - **CCS y Alumoclad**: precio por metro y su equivalente en kilos, con el precio por kilo

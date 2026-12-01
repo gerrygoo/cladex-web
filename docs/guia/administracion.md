@@ -29,9 +29,9 @@ Los [[margen|márgenes]] son una lista de opciones con nombre (p. ej. *Estándar
 Cada cotización se calcula con **una** de ellas, que el vendedor elige al armarla. Solo
 un administrador puede cambiar la lista. Están en **Configuración del sistema**, en **Márgenes**.
 
-**Cada tipo de cotización tiene sus márgenes.** Por ejemplo, los de *QCCA — Cable CCA* y
-los de *QCCS* son listas distintas: cambiar uno no cambia el otro. Al principio todos
-tienen los mismos cuatro. En **Márgenes de**, elige el tipo y haz clic en **Ver**; todo
+**Cada tipo de cotización tiene sus propios márgenes predeterminados.** Por ejemplo, los de *QCCA — Cable CCA* y
+los de *QCCS* son listas distintas: cambiar uno no cambia el otro, y no
+todos tienen la misma cantidad. En **Márgenes de**, elige el tipo y haz clic en **Ver**; todo
 lo que hagas abajo (agregar, cambiar, predeterminado, retirar) es solo para ese tipo.
 
 Los **Generales** son los que usa un tipo que no tiene márgenes propios, p. ej. un tipo
