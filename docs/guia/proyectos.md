@@ -119,23 +119,38 @@ Debajo del folio y del cliente verás este resumen:
   proyecto está en curso. Se calculan solos; ver
   [Los estados de un proyecto en curso](#los-estados-de-un-proyecto-en-curso).
 
-Más abajo están **Seguimiento y comentarios** (la probabilidad, las fechas o, desde que se
-recibe, la orden de compra, el comentario y, justo debajo, el historial), **Facturación**,
-**Orden de compra al proveedor** (ver [Órdenes de compra a proveedor](ordenes-de-compra.md)),
-**Entrega** (desde que se confirma una orden de compra al proveedor) y **Cobro** (desde que
-se recibe la orden) y **Cotizaciones** (la vigente y las que fueron revisadas, cada una con
-su enlace).
+Lo que sigue depende de la etapa.
 
-En un proyecto **QL**, antes de **Cotizaciones** está también la **Cotización del
-proveedor**: el proveedor, su número de cotización y los archivos, los mismos que en la
-cotización (ver [Cotización del proveedor en
+**En Orden colocada 100%** (*En curso* o *Cerrado · Ganado*), las secciones siguen el orden
+de la venta:
+
+1. **Seguimiento**: la probabilidad, fija en *Orden colocada 100%*.
+2. **Orden de compra del cliente recibida**.
+3. **Facturación**.
+4. **Cobro**.
+5. En un proyecto **QL**, **Cotización del proveedor**.
+6. **Orden de compra al proveedor** (ver
+   [Órdenes de compra a proveedor](ordenes-de-compra.md)).
+7. **Entrega** (desde que se confirma una orden de compra al proveedor).
+8. **Cotizaciones**: la vigente y las que fueron revisadas, cada una con su enlace.
+9. **Administración** (solo administradores).
+10. **Comentarios e historial**: el cuadro para comentar y, debajo, el historial.
+
+**En las demás etapas**, primero está **Seguimiento y comentarios** (la probabilidad y las
+fechas, el comentario y, justo debajo, el historial). Siguen **Facturación**, **Orden de
+compra al proveedor** y **Cobro**, si tienen algo registrado, y **Cotizaciones**. En un
+proyecto **QL**, antes de **Cotizaciones** está la **Cotización del proveedor**.
+
+La **Cotización del proveedor** tiene el proveedor, su número de cotización y los
+archivos, los mismos que en la cotización (ver [Cotización del proveedor en
 QL](cotizaciones.md#cotización-del-proveedor-en-ql)). Aquí también puedes corregir el
 proveedor y el número y agregar más archivos; los archivos no se eliminan desde aquí.
 
 ## Dar seguimiento a un proyecto
 
-Todo el seguimiento se hace en la página del proyecto, en la sección **Seguimiento y
-comentarios**.
+Todo el seguimiento se hace en la página del proyecto: mientras es prospecto, en
+**Seguimiento y comentarios**; en Orden colocada 100%, en **Comentarios e historial**, al
+final.
 Así el equipo sabe en qué punto está cada uno y el resumen de la
 [página de inicio](README.md#la-página-de-inicio) se mantiene al día.
 
@@ -196,15 +211,15 @@ en **Inminente 90%**, justo debajo de **O.C. esperada** y **Próximo seguimiento
 5. Haz clic en **Pasar a En curso**.
 
 El proyecto queda **En curso**, con sus tres estados al principio: facturación *Pendiente*,
-entrega *Sin emitir O.C.* y cobro *Pendiente de pago*. En **Seguimiento y comentarios**:
+entrega *Sin emitir O.C.* y cobro *Pendiente de pago*, y sus secciones pasan al orden de la venta:
 
-- La **Probabilidad de cierre** queda fija en **Orden colocada 100%**: los demás pasos se
+- En **Seguimiento**, la **Probabilidad de cierre** queda fija en **Orden colocada 100%**: los demás pasos se
   ven, pero ya no se pueden elegir.
 - **O.C. esperada** y **Próximo seguimiento** ya no aparecen.
-- En lugar de **Recibir la orden de compra** está **Orden de compra recibida**: el número,
+- En lugar de **Recibir la orden de compra** está **Orden de compra del cliente recibida**: el número,
   la fecha, el archivo (haz clic en su nombre para abrirlo o en **Descargar** para
   guardarlo) y en **Registró**, quién la capturó y cuándo.
-- El **Comentario** sigue ahí para agregar notas (por ejemplo, *"Se mandó el comprobante
+- El **Comentario** está al final, en **Comentarios e historial**, para agregar notas (por ejemplo, *"Se mandó el comprobante
   de pago al proveedor"*): escríbelo y haz clic en **Guardar**. Ya no pide fecha de
   seguimiento.
 
@@ -221,7 +236,7 @@ En el historial aparece *"Pasó a En curso."* con los datos de la orden.
 - Si hay una revisión en borrador, en lugar del formulario verás *"primero emite la
   revisión"* con un enlace a ella. Emítela y vuelve al proyecto.
 - ¿Te equivocaste en un dato o llegó una orden corregida? Mientras el proyecto no tenga
-  factura, haz clic en **Corregir la orden de compra**, debajo de **Orden de compra
+  factura, haz clic en **Corregir la orden de compra**, en **Orden de compra del cliente
   recibida**, y luego en **Guardar O.C.** Si adjuntas otro archivo, el anterior se
   conserva y el nuevo queda marcado como *el vigente*.
 - Con la factura registrada, los datos de la orden ya no se pueden cambiar.
@@ -336,7 +351,7 @@ volver a marcar.
 ### Registrar un pago
 
 Cada pago del cliente (un anticipo, una parte, el total) se registra en la sección
-**Cobro**, al final del proyecto en curso. Pueden hacerlo el vendedor del proyecto y los
+**Cobro** del proyecto en curso, después de **Facturación**. Pueden hacerlo el vendedor del proyecto y los
 administradores.
 
 1. Abre el proyecto y baja a **Cobro**.
@@ -535,7 +550,8 @@ propia página de [cotización](cotizaciones.md#reasignar-o-eliminar-un-borrador
 
 ## Comentar un proyecto
 
-El historial, en **Seguimiento y comentarios**, junta los comentarios de todas las
+El historial, en **Seguimiento y comentarios** (o en **Comentarios e historial**, al final,
+en Orden colocada 100%), junta los comentarios de todas las
 cotizaciones del proyecto, los cambios de etapa y los de probabilidad. Los más nuevos
 van arriba, y cada uno dice quién lo escribió, cuándo y en qué cotización quedó.
 

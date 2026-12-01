@@ -348,78 +348,111 @@ templ ProjectPage(p store.Project, today string, quotes []store.Quote, files []s
 				<p>Solo un administrador puede reactivarlo.</p>
 			}
 		}
-		@followUpAndComments(p, today, files, receipt, comments, commentsLV)
-		if p.Status == store.StageEnCurso && p.HasOC() || p.Invoice.Ref != "" || len(facturas) > 0 {
-			<section id="facturacion">
-				<h2>Facturación</h2>
-				if p.Invoice.Ref != "" {
-					<dl class="quote-info">
-						if p.PaymentMethod != "" {
-							<dt>Método de pago</dt>
-							<dd>{ paymentMethodText(p.PaymentMethod) }</dd>
-						}
-						<dt>Factura</dt>
-						<dd>{ p.Invoice.Ref + " · " + dateText(p.Invoice.Date) }</dd>
-					</dl>
-				}
-				@ProjectFacturas(facturas)
-				if p.Status == store.StageEnCurso && !hasActiveFactura(facturas) && p.States.Facturacion == store.FacturacionPendiente {
-					if user != nil && user.IsAdmin {
-						if factEnabled {
-							<form method="post" action={ templ.URL(projectPath(p.Folio) + "/factura/nueva") } class="stage-form">
-								<h3>Facturar</h3>
-								<p>Crea la factura con las partidas de la cotización. Al timbrarla, el Estado de facturación pasa a Facturada (o a Pendiente complemento de pago, si es P.P.D.).</p>
-								<button type="submit" class="primary">Crear factura</button>
-							</form>
-						}
-						@ManualFacturaForm(p, today, !factEnabled)
-					} else {
-						<p>Un administrador registra la factura.</p>
-					}
-				}
+		// At Orden colocada 100% (en curso, Cerrado · Ganado included) the page follows the
+		// sale as it happens, with the history last (#91); in any other stage, what is
+		// written most often comes first.
+		if p.Status == store.StageEnCurso {
+			<section id="seguimiento">
+				<h2>Seguimiento</h2>
+				@probabilitySteps()
 			</section>
-		}
-		@ProjectPOSection(p, pos)
-		if p.Status == store.StageEnCurso && len(entrega.Orders) > 0 {
-			@ProjectEntregaSection(p, entrega, today)
-		}
-		if p.Status == store.StageEnCurso || len(cobro.Payments) > 0 {
+			@ocReceived(p, today, files, receipt)
+			@projectFacturacion(p, today, facturas, factEnabled, user)
 			@ProjectCobroSection(p, cobro, today)
+			@SupplierQuoteSection(supplier, false)
+			@ProjectPOSection(p, pos)
+			if len(entrega.Orders) > 0 {
+				@ProjectEntregaSection(p, entrega, today)
+			}
+			@projectQuotes(quotes)
+			@AdminPanelSection(adminPanel)
+			<section id="historial">
+				<h2>Comentarios e historial</h2>
+				@projectCommentForm(p)
+				@projectHistory(comments, commentsLV)
+			</section>
+		} else {
+			@followUpAndComments(p, today, files, receipt, comments, commentsLV)
+			@projectFacturacion(p, today, facturas, factEnabled, user)
+			@ProjectPOSection(p, pos)
+			if len(cobro.Payments) > 0 {
+				@ProjectCobroSection(p, cobro, today)
+			}
+			@SupplierQuoteSection(supplier, false)
+			@projectQuotes(quotes)
+			@AdminPanelSection(adminPanel)
 		}
-		@SupplierQuoteSection(supplier, false)
 		@SupplierQuoteForm(supplier)
-		<h2>Cotizaciones</h2>
-		<div class="table-scroll">
-			<table>
-				<thead>
-					<tr>
-						<th>Folio</th>
-						<th>Estado</th>
-						<th class="num">Total</th>
-						<th>Emitida</th>
-					</tr>
-				</thead>
-				<tbody>
-					for _, q := range quotes {
-						<tr>
-							<td><a href={ templ.URL("/cotizaciones/" + q.Folio) }>{ q.Folio }</a></td>
-							<td>
-								@StatusBadge(q.Status)
-							</td>
-							<td class="num">{ q.Total.String() }</td>
-							<td>
-								if q.IssuedAt != nil {
-									@Timestamp(*q.IssuedAt)
-								}
-							</td>
-						</tr>
-					}
-				</tbody>
-			</table>
-		</div>
-		@AdminPanelSection(adminPanel)
 		<p><a href="/proyectos">Volver a proyectos</a></p>
 	}
+}
+
+// projectFacturacion is the proyecto's Facturación section: its factura, or how to make
+// or record it.
+templ projectFacturacion(p store.Project, today string, facturas []store.Comprobante, factEnabled bool, user *NavUser) {
+	if p.Status == store.StageEnCurso && p.HasOC() || p.Invoice.Ref != "" || len(facturas) > 0 {
+		<section id="facturacion">
+			<h2>Facturación</h2>
+			if p.Invoice.Ref != "" {
+				<dl class="quote-info">
+					if p.PaymentMethod != "" {
+						<dt>Método de pago</dt>
+						<dd>{ paymentMethodText(p.PaymentMethod) }</dd>
+					}
+					<dt>Factura</dt>
+					<dd>{ p.Invoice.Ref + " · " + dateText(p.Invoice.Date) }</dd>
+				</dl>
+			}
+			@ProjectFacturas(facturas)
+			if p.Status == store.StageEnCurso && !hasActiveFactura(facturas) && p.States.Facturacion == store.FacturacionPendiente {
+				if user != nil && user.IsAdmin {
+					if factEnabled {
+						<form method="post" action={ templ.URL(projectPath(p.Folio) + "/factura/nueva") } class="stage-form">
+							<h3>Facturar</h3>
+							<p>Crea la factura con las partidas de la cotización. Al timbrarla, el Estado de facturación pasa a Facturada (o a Pendiente complemento de pago, si es P.P.D.).</p>
+							<button type="submit" class="primary">Crear factura</button>
+						</form>
+					}
+					@ManualFacturaForm(p, today, !factEnabled)
+				} else {
+					<p>Un administrador registra la factura.</p>
+				}
+			}
+		</section>
+	}
+}
+
+// projectQuotes is every quote the proyecto has had.
+templ projectQuotes(quotes []store.Quote) {
+	<h2>Cotizaciones</h2>
+	<div class="table-scroll">
+		<table>
+			<thead>
+				<tr>
+					<th>Folio</th>
+					<th>Estado</th>
+					<th class="num">Total</th>
+					<th>Emitida</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, q := range quotes {
+					<tr>
+						<td><a href={ templ.URL("/cotizaciones/" + q.Folio) }>{ q.Folio }</a></td>
+						<td>
+							@StatusBadge(q.Status)
+						</td>
+						<td class="num">{ q.Total.String() }</td>
+						<td>
+							if q.IssuedAt != nil {
+								@Timestamp(*q.IssuedAt)
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
 }
 
 // ProjectCobro is the proyecto page's Cobro section (#67): its payments, and who may
@@ -603,51 +636,57 @@ templ ProjectCobroSection(p store.Project, c ProjectCobro, today string) {
 	</section>
 }
 
-// followUpAndComments is the proyecto's one place to write (issue #22): a prospecto's
-// follow-up form, or past prospecto a plain comment box, each with a single Guardar, and
-// right below it the history of comments, typed and automatic. En curso (issue #61) the
-// probabilidad de cierre stays in view, fixed at Orden colocada 100%, the dates of the
-// follow-up are gone, and the purchase order received sits above the comment box.
+// followUpAndComments is the one place to write of a proyecto that isn't en curso (issue
+// #22): a prospecto's follow-up form, or else a plain comment box below the purchase
+// order it had received, each with a single Guardar, and right below it the history of
+// comments, typed and automatic. En curso these are sections of their own (#91).
 templ followUpAndComments(p store.Project, today string, files []store.ProjectFile, receipt store.OCReceipt, comments []store.ProjectComment, commentsLV ListView) {
 	<section id="historial">
 		<h2>Seguimiento y comentarios</h2>
 		if p.Status == "prospecto" {
 			@FollowUpForm(p, today)
 		} else {
-			if p.Status == store.StageEnCurso {
-				@probabilitySteps()
-			}
-			if p.HasOC() || p.Status == store.StageEnCurso {
+			if p.HasOC() {
 				@ocReceived(p, today, files, receipt)
 			}
-			<form method="post" action={ templ.URL(projectPath(p.Folio) + "/comentarios") } class="stage-form">
-				<label>
-					Comentario
-					<textarea name="comment" rows="2" maxlength="2000" required></textarea>
-				</label>
-				<button type="submit">Guardar<span class="visually-hidden">{ " comentario de " + p.Folio }</span></button>
-			</form>
+			@projectCommentForm(p)
 		}
 		<h3 class="visually-hidden">Historial</h3>
-		if len(comments) == 0 {
-			<p class="comments-empty">Sin comentarios.</p>
-		} else {
-			<ol class="comments">
-				for _, c := range comments {
-					<li>
-						<p class="comment-body">{ c.Body }</p>
-						<p class="comment-meta">
-							{ c.UserName + " · " }
-							@Timestamp(c.CreatedAt)
-							{ " · en " }
-							<a href={ templ.URL("/cotizaciones/" + c.QuoteFolio) }>{ c.QuoteFolio }</a>
-						</p>
-					</li>
-				}
-			</ol>
-		}
-		@listPager(commentsLV, false)
+		@projectHistory(comments, commentsLV)
 	</section>
+}
+
+// projectCommentForm adds a comment to a proyecto past prospecto.
+templ projectCommentForm(p store.Project) {
+	<form method="post" action={ templ.URL(projectPath(p.Folio) + "/comentarios") } class="stage-form">
+		<label>
+			Comentario
+			<textarea name="comment" rows="2" maxlength="2000" required></textarea>
+		</label>
+		<button type="submit">Guardar<span class="visually-hidden">{ " comentario de " + p.Folio }</span></button>
+	</form>
+}
+
+// projectHistory is the proyecto's comments, typed and automatic, newest first.
+templ projectHistory(comments []store.ProjectComment, commentsLV ListView) {
+	if len(comments) == 0 {
+		<p class="comments-empty">Sin comentarios.</p>
+	} else {
+		<ol class="comments">
+			for _, c := range comments {
+				<li>
+					<p class="comment-body">{ c.Body }</p>
+					<p class="comment-meta">
+						{ c.UserName + " · " }
+						@Timestamp(c.CreatedAt)
+						{ " · en " }
+						<a href={ templ.URL("/cotizaciones/" + c.QuoteFolio) }>{ c.QuoteFolio }</a>
+					</p>
+				</li>
+			}
+		</ol>
+	}
+	@listPager(commentsLV, false)
 }
 
 // FollowUpForm is where a prospecto's follow-up is kept: the probabilidad de cierre as
@@ -752,7 +791,11 @@ templ probabilitySteps() {
 // corrects the data; one that got there before the data was asked for gets the form open.
 templ ocReceived(p store.Project, today string, files []store.ProjectFile, receipt store.OCReceipt) {
 	<section id="oc" class="oc-received">
-		<h3>Orden de compra recibida</h3>
+		if p.Status == store.StageEnCurso {
+			<h2>Orden de compra del cliente recibida</h2>
+		} else {
+			<h3>Orden de compra recibida</h3>
+		}
 		if p.HasOC() {
 			<dl class="quote-info">
 				<dt>No. de O.C.</dt>

@@ -131,8 +131,9 @@ func TestEntrega(t *testing.T) {
 			t.Errorf("en proceso page missing %q", want)
 		}
 	}
-	if i, j, k := strings.Index(body, `id="oc-proveedor"`), strings.Index(body, `id="entrega"`), strings.Index(body, `id="cobro"`); !(i < j && j < k) {
-		t.Error("Entrega isn't between the supplier O.C.s and Cobro")
+	// #91: after Cobro and the supplier O.C.s, before the quotes.
+	if i, j, k, l := strings.Index(body, `id="cobro"`), strings.Index(body, `id="oc-proveedor"`), strings.Index(body, `id="entrega"`), strings.Index(body, "<h2>Cotizaciones</h2>"); !(0 < i && i < j && j < k && k < l) {
+		t.Error("the page doesn't go Cobro, supplier O.C.s, Entrega, Cotizaciones")
 	}
 	// Another vendedor sees it but can't mark it.
 	if body := page(carlos); strings.Contains(body, "Marcar como entregado") || !strings.Contains(body, "El vendedor del proyecto o un administrador marca la entrega.") {

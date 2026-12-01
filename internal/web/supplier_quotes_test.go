@@ -343,3 +343,47 @@ func TestSupplierQuoteSavesDraft(t *testing.T) {
 		t.Errorf("a plain supplier save changed the quote: %q", got.ExtraTerms)
 	}
 }
+
+// In a QL proyecto at 100%, the supplier's quote comes right before the supplier O.C.
+// (#91); before that, it stays above Cotizaciones.
+func TestSupplierQuoteOnEnCursoPage(t *testing.T) {
+	a := newTestAuth(t)
+	q := newTestQuotes(t, a)
+	p := NewProjects(a.store)
+	ctx := context.Background()
+	ana := createTestUser(t, a, "ana", "vendedor", "hunter2")
+	customerID, _, _ := seedQuoteBuilderFixtures(t, a)
+	seedPricingSettings(t, a, ana)
+	ql, err := a.store.CreateDraftQuote(ctx, customerID, ana, "QL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pv := map[string]string{"folio": ql.Folio}
+	if rec := doForm(t, a, ana, q.Emitir, "POST", "/cotizaciones/"+ql.Folio+"/emitir", pv, qlIssueForm(), false); rec.Code != http.StatusSeeOther {
+		t.Fatalf("Emitir = %d: %s", rec.Code, rec.Body.String())
+	}
+	inOrder := func(stage string, want ...string) {
+		t.Helper()
+		body := doForm(t, a, ana, p.Page, "GET", "/proyectos/"+ql.Folio, pv, nil, false).Body.String()
+		last := -1
+		for _, w := range want {
+			i := strings.Index(body, w)
+			if i <= last {
+				t.Errorf("%s: %q missing or out of order", stage, w)
+			}
+			last = i
+		}
+	}
+	inOrder("prospecto", `id="historial"`, `id="cotizacion-proveedor"`, "<h2>Cotizaciones</h2>")
+	project, err := a.store.ProjectByFolio(ctx, ql.Folio)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.store.SetProjectProbability(ctx, project.ID, ana, 90, ""); err != nil {
+		t.Fatal(err)
+	}
+	if rec := receiveOC(t, a, p, ana, ql.Folio, ""); rec.Code != http.StatusSeeOther {
+		t.Fatalf("receiveOC = %d: %s", rec.Code, rec.Body.String())
+	}
+	inOrder("en curso", `id="cobro"`, `id="cotizacion-proveedor"`, `id="oc-proveedor"`, "<h2>Cotizaciones</h2>", `id="historial"`)
+}

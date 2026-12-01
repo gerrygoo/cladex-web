@@ -234,7 +234,7 @@ func TestProjectsFollowUp(t *testing.T) {
 	// Margen (#66, #67), no probability to pick, and the quote can't be revised.
 	body = page(ana)
 	for _, want := range []string{"En curso", "Un administrador registra la factura.", "Pasó a En curso.", "OC 4411",
-		"Orden colocada", "Orden de compra recibida", "<dt>Registró</dt><dd>ana · ",
+		"Orden colocada", "Orden de compra del cliente recibida", "<dt>Registró</dt><dd>ana · ",
 		"<dt>Estado de facturación</dt><dd>Pendiente</dd>", "<dt>Estado de entrega</dt><dd>Sin emitir O.C.",
 		"<dt>Estado de cobro</dt><dd>Pendiente de pago",
 		// Issue #61: the probability stays in view, fixed.
@@ -244,6 +244,22 @@ func TestProjectsFollowUp(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("en curso page missing %q", want)
 		}
+	}
+	// #91: the page follows the sale, Administración and the history last.
+	adminBody = page(beto)
+	last = -1
+	for _, want := range []string{"<dt>Estado de cobro</dt>", "<h2>Seguimiento</h2>", "<h2>Orden de compra del cliente recibida</h2>",
+		"<h2>Facturación</h2>", "<h2>Cobro</h2>", "<h2>Orden de compra al proveedor</h2>", "<h2>Cotizaciones</h2>",
+		"Administración</h2>", `<section id="historial"><h2>Comentarios e historial</h2>`, `name="comment"`, `<ol class="comments">`} {
+		i := strings.Index(adminBody[last+1:], want)
+		if i < 0 {
+			t.Errorf("en curso page: %q missing or out of order", want)
+			continue
+		}
+		last += 1 + i
+	}
+	if strings.Contains(adminBody, "Seguimiento y comentarios") {
+		t.Error("en curso page still has Seguimiento y comentarios")
 	}
 	summary := body[strings.Index(body, "<dt>Margen</dt>"):]
 	if i, j, k := strings.Index(summary, "Estado de facturación"), strings.Index(summary, "Estado de entrega"), strings.Index(summary, "Estado de cobro"); i < 0 || !(i < j && j < k) {
@@ -321,6 +337,7 @@ func TestProjectsFollowUp(t *testing.T) {
 	}
 	body = page(ana)
 	for _, want := range []string{"Cancelado", "Proyecto cancelado", "El cliente canceló el pedido", "estaba en En curso",
+		"<h2>Seguimiento y comentarios</h2>", "<h3>Orden de compra recibida</h3>", // as before #91
 		"Se canceló.", "Solo un administrador puede reactivarlo."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("cancelled page missing %q", want)
@@ -834,7 +851,7 @@ func TestProjectsReceiveOC(t *testing.T) {
 		}
 	}
 	// Issue #61: the método de pago is no longer asked when the order is received.
-	for _, gone := range []string{"Orden de compra recibida", "Forma de pago", "forma_pago", "P.U.E.", "P.P.D."} {
+	for _, gone := range []string{"Orden de compra recibida", "Orden de compra del cliente recibida", "Forma de pago", "forma_pago", "P.U.E.", "P.P.D."} {
 		if strings.Contains(body, gone) {
 			t.Errorf("prospecto page still shows %q", gone)
 		}
@@ -874,7 +891,7 @@ func TestProjectsReceiveOC(t *testing.T) {
 		t.Errorf("receiving the O.C. stored método de pago %q", project.PaymentMethod)
 	}
 	body = page()
-	for _, want := range []string{"En curso", "Orden de compra recibida", "<dd>4411</dd>", "07/10/2026",
+	for _, want := range []string{"En curso", "Orden de compra del cliente recibida", "<dd>4411</dd>", "07/10/2026",
 		"OC 4411.pdf", "Descargar", "<dt>Registró</dt><dd>ana · ", "Corregir la orden de compra", "Guardar O.C.", "Un administrador registra la factura.",
 		"O.C. 4411 · 07/10/2026", "Archivo de la O.C.: OC 4411.pdf", "Llegó por correo"} {
 		if !strings.Contains(body, want) {
@@ -888,8 +905,8 @@ func TestProjectsReceiveOC(t *testing.T) {
 			t.Errorf("oc_recibida page still shows %q", gone)
 		}
 	}
-	if i, j := strings.Index(body, "Orden de compra recibida"), strings.Index(body, `name="comment"`); i < 0 || j < 0 || i > j {
-		t.Error("Orden de compra recibida is not above the comment box")
+	if i, j := strings.Index(body, "Orden de compra del cliente recibida"), strings.Index(body, `name="comment"`); i < 0 || j < 0 || i > j {
+		t.Error("Orden de compra del cliente recibida is not above the comment box")
 	}
 	if strings.Contains(body, `C:\Users`) {
 		t.Error("the uploaded file kept its client-side path")
@@ -940,7 +957,7 @@ func TestProjectsReceiveOC(t *testing.T) {
 	// Once it is invoiced the purchase order is shown but closed.
 	recordTestFactura(t, a, ana, folio, "PUE")
 	body = page()
-	if !strings.Contains(body, "Orden de compra recibida") || strings.Contains(body, "Guardar O.C.") {
+	if !strings.Contains(body, "Orden de compra del cliente recibida") || strings.Contains(body, "Guardar O.C.") {
 		t.Error("an invoiced proyecto doesn't show its purchase order, or still lets it be edited")
 	}
 	// En curso the probability is still in view, fixed, with no Perdida.
