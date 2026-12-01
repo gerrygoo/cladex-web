@@ -479,6 +479,18 @@ details.disclosure > summary {
   cursor: pointer;
 }
 
+/* On a phone a long label ("Guardar cotización del proveedor") wraps instead of pushing
+   the page wider than the screen. Not in a table, which scrolls inside its own box. */
+@media (max-width: 30rem) {
+  button:not(td *),
+  a.button:not(td *),
+  details.disclosure > summary:not(td *) {
+    padding-block: 0.4rem;
+    text-align: center;
+    white-space: normal;
+  }
+}
+
 button:hover,
 a.button:hover,
 details.disclosure > summary:hover {
@@ -1742,6 +1754,18 @@ dl.facturacion-status {
 
 dl.facturacion-status dd {
   margin: 0;
+}
+
+/* On a phone the values fit what is left of the screen; a word longer than its line
+   ("NOTIFY_ALLOW", a certificate's number, an email) breaks instead of widening the page. */
+@media (max-width: 30rem) {
+  dl.facturacion-status {
+    grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  }
+
+  dl.facturacion-status dd {
+    overflow-wrap: break-word;
+  }
 }
 
 /* Duplicar (issue #40): the button sits on its own above the PDF link, and the dialog
