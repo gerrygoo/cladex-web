@@ -460,7 +460,7 @@ func (s *Store) AddLeadCustomer(ctx context.Context, id, userID, customerID int6
 			WHERE id = ?`, customerID, id); err != nil {
 			return err
 		}
-		return addLeadComment(ctx, tx, id, userID, note+name+".")
+		return addLeadComment(ctx, tx, id, userID, note+strings.TrimSuffix(name, ".")+".")
 	})
 	return customerID, err
 }

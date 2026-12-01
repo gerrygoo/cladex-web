@@ -374,7 +374,7 @@ templ LeadPage(d LeadPageData, user *NavUser) {
 			<section id="cliente">
 				<h2>Cliente</h2>
 				<p>
-					Ya está dado de alta en <a href={ templ.URL("/clientes/" + strconv.FormatInt(*l.CustomerID, 10)) }>{ l.CustomerName }</a>.
+					Ya está dado de alta: <a href={ templ.URL("/clientes/" + strconv.FormatInt(*l.CustomerID, 10)) }>{ l.CustomerName }</a>{ " · " }
 					<a href={ templ.URL("/cotizaciones/nueva?cliente=" + strconv.FormatInt(*l.CustomerID, 10)) }>Nueva cotización para este cliente</a>
 				</p>
 				if l.Open() {
@@ -388,8 +388,10 @@ templ LeadPage(d LeadPageData, user *NavUser) {
 			<section id="cliente">
 				<h2>Agregar como cliente</h2>
 				<p>{ leadCustomerHint(l) }</p>
+				// The section is at the end of a long page: autofocus brings the warning
+				// into view, or it would look as if the button did nothing.
 				if len(d.Similar) > 0 {
-					<div class="notice warning" id="posible-duplicado" role="alert" tabindex="-1">
+					<div class="notice warning" id="posible-duplicado" role="alert" tabindex="-1" autofocus>
 						<p><strong>Este cliente podría estar duplicado.</strong> Encontramos clientes parecidos ya dados de alta. Si es uno de ellos, se agrega a { l.ContactName } como su contacto:</p>
 						<ul>
 							for _, c := range d.Similar {

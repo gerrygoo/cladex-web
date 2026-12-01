@@ -1942,6 +1942,11 @@ div.margin-controls {
   align-items: flex-end;
 }
 
+/* Its fields line up with the selector, in the same row. */
+div.margin-controls > #margin-custom:not([hidden]) {
+  display: contents;
+}
+
 span.qty-unit {
   display: inline-flex;
   align-items: center;

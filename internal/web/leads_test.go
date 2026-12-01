@@ -92,7 +92,7 @@ func TestLeadsFlow(t *testing.T) {
 	}
 	code, body := post(h.Cliente, "cliente", nil)
 	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "Este cliente podría estar duplicado.") ||
-		!strings.Contains(body, "Usar este cliente") || !strings.Contains(body, "Sí, darlo de alta de todos modos") {
+		!strings.Contains(body, `tabindex="-1" autofocus`) || !strings.Contains(body, "Usar este cliente") || !strings.Contains(body, "Sí, darlo de alta de todos modos") {
 		t.Fatalf("Cliente with a similar one = %d:\n%s", code, body)
 	}
 	if all, _ := a.store.ListCustomers(ctx, "", "name", "asc", nil); len(all) != 1 {
@@ -113,6 +113,10 @@ func TestLeadsFlow(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("customer page missing %q", want)
 		}
+	}
+
+	if l, _ := a.store.ListLeads(ctx, "", 0); len(l) != 1 || l[0].LastBody != "Agregado como contacto del cliente ELECTRICA NORTE S.A. de C.V." {
+		t.Errorf("lead history = %+v", l)
 	}
 
 	// It stays open until it's closed, and can be reopened.
