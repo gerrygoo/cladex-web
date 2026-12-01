@@ -769,7 +769,7 @@ func (s *Store) UndoReceiveOC(ctx context.Context, projectID, userID int64, reas
 			`DELETE FROM comprobante_events WHERE comprobante_id IN (SELECT id FROM comprobantes WHERE project_id = ?1 AND status IN (` + deletableComprobanteStatuses + `))`,
 			`DELETE FROM comprobantes WHERE project_id = ?1 AND status IN (` + deletableComprobanteStatuses + `)`,
 			`UPDATE projects SET status = 'prospecto', probability = ` + fmt.Sprint(ReceiveOCProbability) + `,
-				probability_updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), oc_number = NULL, oc_date = NULL
+				probability_updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), oc_number = NULL, oc_date = NULL, credit_days = NULL
 			WHERE id = ?1`,
 		} {
 			if _, err := tx.ExecContext(ctx, q, projectID); err != nil {
@@ -866,6 +866,8 @@ type Project struct {
 	// States are its facturación, entrega and cobro (the project_states view). They are
 	// derived for every proyecto but only mean something once it is en curso.
 	States ProjectStates
+	// CreditDays are the days of credit given to the client (#91), 0 for Contado.
+	CreditDays int
 }
 
 // The values of the three states (ProjectStates).
@@ -879,6 +881,9 @@ const (
 	CobroPendiente                  = "pendiente"
 	CobroParcial                    = "parcial"
 	CobroPagado                     = "pagado"
+	// CobroVencido isn't a value of ProjectStates.Cobro but what one that is Overdue
+	// shows, and is filtered by, instead.
+	CobroVencido = "vencido"
 )
 
 // FacturacionLabels, EntregaLabels and CobroLabels are the words users see for each
@@ -898,6 +903,7 @@ var (
 		CobroPendiente: "Pendiente de pago",
 		CobroParcial:   "Pago parcial",
 		CobroPagado:    "Pagado",
+		CobroVencido:   "Vencido",
 	}
 )
 
@@ -905,7 +911,9 @@ var (
 // it from its records (migrations/0041_project_states.sql): Facturacion, Entrega and Cobro
 // (one of the constants above each), Paid the sum of its payments (centavos with IVA),
 // LastPaidOn the day of the newest one ("" with none), and Cerrado when it is en curso
-// and all three are complete.
+// and all three are complete. DueOn is the day a proyecto with credit is due, "" for
+// Contado or while it isn't invoiced, and Overdue whether that day has passed with
+// something left to pay (#91).
 type ProjectStates struct {
 	Facturacion string
 	Entrega     string
@@ -913,6 +921,8 @@ type ProjectStates struct {
 	Paid        money.Centavos
 	LastPaidOn  string
 	Cerrado     bool
+	DueOn       string
+	Overdue     bool
 }
 
 // Stage is the stage the proyecto shows and is filtered by: its stored stage, or
@@ -1045,6 +1055,27 @@ func WeightedTotal(weight int64) money.Centavos {
 // ForecastRelevant reports whether the proyecto counts for the forecast.
 func (p Project) ForecastRelevant() bool { return ForecastRelevant(p.Status, p.Probability) }
 
+// invoicedOnSQL is the day of the factura that Facturación counts (the project_states
+// view): the newest valid one's issued_on, else the date typed with a folio from before
+// facturación was in the app. A factura stamped without its issued_on falls back to
+// stamped_at: UTC when it ends in Z, taken to Mexico City (UTC-6 all year), else local.
+var invoicedOnSQL = `COALESCE((` + billingFactura(`COALESCE(bf.issued_on,
+		CASE WHEN bf.stamped_at LIKE '%Z' THEN date(bf.stamped_at, '-6 hours') ELSE substr(bf.stamped_at, 1, 10) END)`) + `),
+	CASE WHEN COALESCE(p.invoice_ref, '') != '' THEN NULLIF(p.invoice_date, '') END)`
+
+// dueOnSQL is the day an en curso proyecto with credit is due: its factura's day plus the
+// days of credit. NULL for Contado or while it isn't invoiced.
+var dueOnSQL = `(CASE WHEN p.status = 'en_curso' AND p.credit_days IS NOT NULL
+	THEN date(` + invoicedOnSQL + `, '+' || p.credit_days || ' days') END)`
+
+// overdueSQL is 1 from the day after dueOnSQL, in Mexico City whatever the viewer's zone,
+// until the proyecto is pagado; else 0.
+var overdueSQL = `COALESCE(` + dueOnSQL + ` < date('now', '-6 hours') AND ps.cobro != 'pagado', 0)`
+
+// overdueValueSQL is 'vencido' for an overdue proyecto, else NULL: the second value it
+// can be filtered by.
+var overdueValueSQL = `(CASE WHEN ` + overdueSQL + ` THEN 'vencido' END)`
+
 var projectSelectCols = `
 	p.id, p.folio, p.customer_id, c.name, p.user_id, u.name, p.status, p.probability,
 	p.probability_updated_at, p.created_at, q.id, q.folio, q.status, q.total,
@@ -1060,7 +1091,8 @@ var projectSelectCols = `
 	q.subtotal, ` + quoteProfitSQL + `, COALESCE((` + projectLastComment("lc.created_at") + `), p.created_at),
 	COALESCE(p.cancel_reason, ''), COALESCE(p.cancelled_from, ''), COALESCE(p.cancelled_at, ''),
 	ps.facturacion, ps.entrega, ps.cobro, ps.paid, ps.last_paid_on, ps.cerrado,
-	COALESCE(p.name, '')`
+	COALESCE(p.name, ''),
+	COALESCE(p.credit_days, 0), COALESCE(` + dueOnSQL + `, ''), ` + overdueSQL
 
 // quoteProfitSQL is the current quote's profit before IVA, in centavos: its catalog lines'
 // total times the margin it was issued with (a fraction of the sale price), rounded half
@@ -1103,7 +1135,7 @@ func scanProject(row interface{ Scan(...any) error }) (*Project, error) {
 		&p.Subtotal, &p.Profit, &p.LastMovementAt,
 		&p.CancelReason, &p.CancelledFrom, &p.CancelledAt,
 		&p.States.Facturacion, &p.States.Entrega, &p.States.Cobro, &p.States.Paid, &p.States.LastPaidOn, &p.States.Cerrado,
-		&p.Name)
+		&p.Name, &p.CreditDays, &p.States.DueOn, &p.States.Overdue)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -1165,7 +1197,7 @@ var projectSortColumns = []sortColumn{
 	{"precio", "q.subtotal"},
 	{"utilidad", quoteProfitSQL},
 	{"margen", "CASE WHEN q.subtotal = 0 THEN 0 ELSE 1.0 * " + quoteProfitSQL + " / q.subtotal END"},
-	{"cobro", "CASE WHEN p.status = 'en_curso' THEN ps.cobro ELSE '' END"},
+	{"cobro", "CASE WHEN p.status != 'en_curso' THEN '' ELSE COALESCE(" + overdueValueSQL + ", ps.cobro) END"},
 	{"comentario", "COALESCE(" + lastCommentAtSQL + ", '')"},
 }
 
@@ -1174,13 +1206,14 @@ const projectDefaultOrder = `ORDER BY p.created_at DESC, p.id DESC`
 
 // projectFilterColumns are the per-column filters ListProjects accepts. The probability
 // filter only matches prospectos, the one stage where it means something, and the cobro
-// filter only proyectos en curso (Cerrado · Ganado included).
+// filter only proyectos en curso (Cerrado · Ganado included). An overdue proyecto matches
+// Vencido as well as Pendiente de pago or Pago parcial.
 var projectFilterColumns = []filterColumn{
 	{name: "folio", expr: "p.folio", kind: FilterText},
 	{name: "cliente", expr: "c.name", kind: FilterText},
 	{name: "vendedor", expr: "u.name", kind: FilterText},
 	{name: "etapa", expr: projectStageSQL, kind: FilterEnum},
-	{name: "cobro", expr: "CASE WHEN p.status = 'en_curso' THEN ps.cobro END", kind: FilterEnum},
+	{name: "cobro", expr: "CASE WHEN p.status = 'en_curso' THEN ps.cobro END", kind: FilterEnum, also: overdueValueSQL},
 	{name: "probabilidad", expr: "CASE WHEN p.status = 'prospecto' THEN CAST(p.probability AS TEXT) END", kind: FilterEnum},
 }
 

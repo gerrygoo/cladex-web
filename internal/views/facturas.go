@@ -67,6 +67,12 @@ var billingStateFilter = enumFilter(
 	FilterOption{store.FacturacionPendienteComplemento, store.FacturacionLabels[store.FacturacionPendienteComplemento]},
 	FilterOption{store.FacturacionFacturada, store.FacturacionLabels[store.FacturacionFacturada]})
 
+// billingTermsFilter is its Condiciones de pago filter (#91).
+var billingTermsFilter = enumFilter(
+	FilterOption{store.TermsContado, "Contado"},
+	FilterOption{store.TermsCredito, "Crédito"},
+	FilterOption{store.CobroVencido, "Vencido"})
+
 // complementoWarnDays is how close to its deadline a missing complemento is flagged.
 const complementoWarnDays = 5
 

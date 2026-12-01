@@ -24,7 +24,7 @@ facturar, o al revés):
 |---|---|---|
 | [[Estado de facturación]] | Pendiente, Pendiente complemento de pago, Facturada | la factura y, si es P.P.D., sus comprobantes de pago |
 | [[Estado de entrega]] | Sin emitir O.C., En proceso de entrega, Entregado | las [órdenes de compra al proveedor](ordenes-de-compra.md) confirmadas y su [entrega](#marcar-la-entrega) |
-| [[Estado de cobro]] | Pendiente de pago, Pago parcial, Pagado | los pagos del cliente que se registran |
+| [[Estado de cobro]] | Pendiente de pago, Pago parcial, Pagado, Vencido | los pagos del cliente que se registran y, si se dio crédito, su [vencimiento](#condiciones-de-pago-contado-o-crédito) |
 
 Cuando los tres están completos (*Facturada*, *Entregado* y *Pagado*), el proyecto queda
 **Cerrado · Ganado**. Si después algo deja de cumplirse (por ejemplo, se cancela su factura
@@ -68,7 +68,9 @@ La lista muestra los proyectos de todas las etapas, con las mismas columnas que 
 6. **Próximo seguimiento**, **O.C. esperada** y **Vigencia** de la cotización vigente.
 7. **Días sin actualizar**, **Costo sin IVA**, **Precio de venta sin IVA**, **Utilidad** y
    **Margen**, como en el pronóstico.
-8. **Cobro**: el [[estado de cobro]] de los proyectos en curso.
+8. **Cobro**: el [[estado de cobro]] de los proyectos en curso; *Vencido* sale resaltado. Al
+   filtrar, un proyecto vencido con un pago parcial sale tanto en *Vencido* como en *Pago
+   parcial*.
 9. **Último comentario**.
 
 - **Probabilidad de cierre** y las tres fechas se llenan en los proyectos [[prospecto|prospectos]]
@@ -396,6 +398,35 @@ pago tenía un complemento en borrador, el borrador se descarta. Un pago con un 
 timbrado no se puede eliminar: primero cancela el complemento.
 :::
 
+### Condiciones de pago: contado o crédito
+
+Un proyecto es de **Contado** mientras no se indique otra cosa. Si se le dio crédito al
+cliente, regístralo en **Cobro**, en **Condiciones de pago**. Pueden hacerlo el vendedor del
+proyecto y los administradores, mientras el proyecto no esté *Pagado*.
+
+1. Marca **Se dio crédito**.
+2. Escribe los **Días de crédito**: un número entero, p. ej. `30`.
+3. Haz clic en **Guardar**.
+
+Para regresarlo a Contado, desmarca **Se dio crédito** y haz clic en **Guardar**. Cada
+cambio queda en el historial: *"Condiciones de pago: crédito 30 días, registrado por
+[usuario] el [fecha]."*
+
+- **Vencimiento**: la fecha de la factura más los días de crédito. La fecha de la factura
+  es la de emisión que trae su XML, no la de timbrado. Mientras no se facture, dice *"Vence
+  30 días después de facturar"*.
+- Si la factura se cancela, el proyecto vuelve a quedar sin fecha de vencimiento. La
+  factura que la sustituye cuenta los días desde su propia fecha.
+- **Vencido**: aparece desde el **día siguiente** al vencimiento (hora de la Ciudad de
+  México) si el proyecto no está *Pagado*. Si ya hay pagos, también dice cuánto: *"Vencido ·
+  Pagado $X de $Y · Saldo $Z"*. Un proyecto de Contado nunca aparece *Vencido*.
+- Con crédito, la factura normalmente es P.P.D. Si es P.U.E., la app lo avisa en el
+  proyecto y en la factura, pero no impide facturar: confírmalo con el contador.
+- Si se elimina un pago y queda saldo, las condiciones se pueden volver a cambiar.
+- Si un administrador [deshace la O.C.
+  recibida](#cancelar-un-proyecto-o-deshacer-la-orden-de-compra), el proyecto regresa a
+  Contado.
+
 ### Los estados de un proyecto en curso
 
 En el resumen del proyecto en curso, debajo de **Margen**, se ven sus tres estados. Ninguno
@@ -414,7 +445,10 @@ se escoge: cada uno sale de lo que está registrado.
   O.C.*
 - **Estado de cobro**: *Pendiente de pago* sin pagos; *Pago parcial · Pagado $X de $Y ·
   Saldo $Z* mientras no cubren el total con IVA; *Pagado*, con la fecha del último pago,
-  cuando lo cubren. Ver [Registrar un pago](#registrar-un-pago).
+  cuando lo cubren. Ver [Registrar un pago](#registrar-un-pago). Si se dio crédito y ya pasó
+  el vencimiento, *Vencido*. Debajo están las [condiciones de
+  pago](#condiciones-de-pago-contado-o-crédito): *Contado* o *Crédito 30 días · Vence
+  [fecha]*.
 
 ## Revisar el pronóstico
 

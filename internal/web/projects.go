@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -147,6 +148,7 @@ func (p *Projects) Page(w http.ResponseWriter, r *http.Request) {
 			cobro.PPDFactura = true
 		}
 	}
+	cobro.PUEFactura = views.HasPUEFactura(facturas)
 	lead, err := p.store.LeadOfProject(ctx, project.ID)
 	if err != nil {
 		serverError(w, r, err)
@@ -648,6 +650,40 @@ func (p *Projects) Pagos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/proyectos/"+project.Folio+"#cobro", http.StatusSeeOther)
+}
+
+// Condiciones handles POST /proyectos/{folio}/condiciones (the proyecto's vendedor or an
+// admin): its condiciones de pago (#91), "credito=si" with "dias" of credit, or without
+// it Contado, until it is Pagado.
+func (p *Projects) Condiciones(w http.ResponseWriter, r *http.Request) {
+	project := p.loadProjectOrNotFound(w, r)
+	if project == nil {
+		return
+	}
+	user, _ := UserFromContext(r.Context())
+	if !canEditPO(user, project) {
+		http.Error(w, "solo el vendedor del proyecto o un administrador cambia las condiciones de pago", http.StatusForbidden)
+		return
+	}
+	days := 0
+	if r.FormValue("credito") == "si" {
+		n, err := strconv.Atoi(strings.TrimSpace(r.FormValue("dias")))
+		if err != nil || n < 1 || n > store.MaxCreditDays {
+			http.Error(w, fmt.Sprintf("escribe los días de crédito: un número entero de 1 a %d", store.MaxCreditDays), http.StatusBadRequest)
+			return
+		}
+		days = n
+	}
+	switch err := p.store.SetCreditTerms(r.Context(), project.ID, user.ID, days); {
+	case errors.Is(err, store.ErrProjectPaid):
+		http.Error(w, "este proyecto ya está Pagado: sus condiciones de pago ya no se pueden cambiar", http.StatusConflict)
+	case errors.Is(err, store.ErrBadTransition):
+		http.Error(w, "las condiciones de pago solo se cambian en un proyecto En curso", http.StatusConflict)
+	case err != nil:
+		serverError(w, r, err)
+	default:
+		http.Redirect(w, r, "/proyectos/"+project.Folio+"#cobro", http.StatusSeeOther)
+	}
 }
 
 // centavosInput reads an amount typed in pesos ("7467.98", "$7,467.98") as centavos. It

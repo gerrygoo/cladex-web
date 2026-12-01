@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gerrygoo/cladex-web/internal/cfdi"
 	"github.com/gerrygoo/cladex-web/internal/money"
 	"github.com/gerrygoo/cladex-web/internal/satcat"
 )
@@ -846,9 +847,9 @@ func (s *Store) FinishStamp(ctx context.Context, id, userID int64, o StampOutcom
 		case "stamped":
 			stampedAt := now.UTC().Format(time.RFC3339Nano)
 			if _, err := tx.ExecContext(ctx, `
-				UPDATE comprobantes SET status = 'timbrada', uuid = ?, xml = ?, stamped_at = ?, email_sent = ?, error = NULL,
+				UPDATE comprobantes SET status = 'timbrada', uuid = ?, xml = ?, issued_on = NULLIF(?, ''), stamped_at = ?, email_sent = ?, error = NULL,
 					updated_at = ?
-				WHERE id = ?`, o.UUID, o.XML, stampedAt, o.EmailSent, stampedAt, id); err != nil {
+				WHERE id = ?`, o.UUID, o.XML, issuedOn(o.XML), stampedAt, o.EmailSent, stampedAt, id); err != nil {
 				return err
 			}
 			detail["uuid"] = o.UUID
@@ -870,6 +871,19 @@ func (s *Store) FinishStamp(ctx context.Context, id, userID int64, o StampOutcom
 			return addEvent(ctx, tx, id, userID, "stamp_unknown", detail)
 		}
 	})
+}
+
+// issuedOn is the day a CFDI was issued (YYYY-MM-DD), from its XML's Fecha, or "" when it
+// can't be read. Fecha is already local time.
+func issuedOn(doc string) string {
+	x, err := cfdi.Parse(doc)
+	if err != nil || len(x.Fecha) < 10 {
+		return ""
+	}
+	if _, err := time.Parse("2006-01-02", x.Fecha[:10]); err != nil {
+		return ""
+	}
+	return x.Fecha[:10]
 }
 
 // mexicoCity is where Cladex issues its CFDIs; a stamp's day is that day there.

@@ -48,6 +48,8 @@ const billingStateOrder = `CASE ps.facturacion WHEN 'pendiente' THEN 0 WHEN 'pen
 var billingSortColumns = []sortColumn{
 	{"folio", "p.folio"},
 	{"estado", billingStateOrder},
+	// Contado, then the credits by due day (the most overdue first), those not invoiced last.
+	{"condiciones", "CASE WHEN p.credit_days IS NULL THEN '' ELSE COALESCE(" + dueOnSQL + ", '9999-12-31') END"},
 	{"cliente", "c.name COLLATE NOCASE"},
 	{"costo", "(q.subtotal - " + quoteProfitSQL + ")"},
 	{"precio", "q.subtotal"},
@@ -64,9 +66,17 @@ var billingSortColumns = []sortColumn{
 // facturación (billingStateOrder), oldest O.C. first within each.
 const billingDefaultOrder = `ORDER BY ` + billingStateOrder + `, COALESCE(p.oc_date, ''), p.id`
 
+// Values of the Facturas table's Condiciones de pago filter; an overdue proyecto matches
+// CobroVencido as well as TermsCredito.
+const (
+	TermsContado = "contado"
+	TermsCredito = "credito"
+)
+
 // billingFilterColumns are the filters of the Facturas table.
 var billingFilterColumns = []filterColumn{
 	{name: "estado", expr: "ps.facturacion", kind: FilterEnum},
+	{name: "condiciones", expr: "(CASE WHEN p.credit_days IS NULL THEN 'contado' ELSE 'credito' END)", kind: FilterEnum, also: overdueValueSQL},
 	{name: "cliente", expr: "c.name", kind: FilterText},
 	{name: "vendedor", expr: "u.name", kind: FilterText},
 }

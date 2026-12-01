@@ -38,6 +38,7 @@ type filterColumn struct {
 	name  string
 	expr  string
 	kind  FilterKind
+	also  string  // FilterEnum only: a second expression that may match instead, for a row under two values
 	scale float64 // FilterNumber only: multiplies the typed value into the column's stored unit
 }
 
@@ -53,7 +54,7 @@ func filterWhere(ctx context.Context, cols []filterColumn, f Filters) (string, [
 		args = append(args, arg)
 	}
 	// addAny matches any of vals exactly: "expr IN (?, ?)" plus a collation suffix.
-	addAny := func(expr, collate string, vals []string) {
+	addAny := func(expr, also, collate string, vals []string) {
 		var marks []string
 		for _, v := range vals {
 			if v != "" {
@@ -61,21 +62,28 @@ func filterWhere(ctx context.Context, cols []filterColumn, f Filters) (string, [
 				args = append(args, v)
 			}
 		}
-		if len(marks) > 0 {
-			sb.WriteString(" AND " + expr + collate + " IN (" + strings.Join(marks, ", ") + ")")
+		if len(marks) == 0 {
+			return
 		}
+		in := collate + " IN (" + strings.Join(marks, ", ") + ")"
+		if also == "" {
+			sb.WriteString(" AND " + expr + in)
+			return
+		}
+		sb.WriteString(" AND (" + expr + in + " OR " + also + in + ")")
+		args = append(args, args[len(args)-len(marks):]...)
 	}
 	for _, c := range cols {
 		switch c.kind {
 		case FilterText:
 			// "<name>.is" is the exact-match form a dropdown of known values submits;
 			// the bare name stays the typed substring.
-			addAny(c.expr, " COLLATE NOCASE", f[c.name+".is"])
+			addAny(c.expr, "", " COLLATE NOCASE", f[c.name+".is"])
 			if v := f.first(c.name); v != "" {
 				add(c.expr+` LIKE ? ESCAPE '\' COLLATE NOCASE`, "%"+escapeLike(v)+"%")
 			}
 		case FilterEnum:
-			addAny(c.expr, "", f[c.name])
+			addAny(c.expr, c.also, "", f[c.name])
 		case FilterNumber:
 			if n, ok := parseFilterNumber(f.first(c.name+".min"), c.scale); ok {
 				add(c.expr+" >= ?", n)

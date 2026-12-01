@@ -151,7 +151,9 @@ comprobante de entrega.
 
 Cuánto ha pagado el cliente, contra el total con IVA del proyecto, según los pagos
 registrados en la sección **Cobro**. **Pendiente de pago**: no hay pagos registrados.
-**Pago parcial**: los pagos no cubren el total. **Pagado**: lo cubren.
+**Pago parcial**: los pagos no cubren el total. **Pagado**: lo cubren. **Vencido**: se dio
+crédito, ya pasó su vencimiento y no está pagado (ver [Condiciones de
+pago](proyectos.md#condiciones-de-pago-contado-o-crédito)).
 
 ## Cerrado
 

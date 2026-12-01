@@ -99,6 +99,12 @@ func (f *Facturas) render(w http.ResponseWriter, r *http.Request, c *store.Compr
 			return
 		}
 	}
+	project, err := f.store.ProjectByFolio(ctx, c.ProjectFolio)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	v.Credit = project != nil && project.CreditDays > 0
 	siblings, err := f.store.ListComprobantes(ctx, c.ProjectID)
 	if err != nil {
 		serverError(w, r, err)

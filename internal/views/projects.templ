@@ -125,7 +125,11 @@ templ ProjectsTableBody(projects []store.Project, today string) {
 				<td class="num">{ ProjectMargin(p) }</td>
 				<td>
 					if p.Status == store.StageEnCurso {
-						{ store.CobroLabels[p.States.Cobro] }
+						if p.States.Overdue {
+							<strong class="overdue">{ cobroLabel(p) }</strong>
+						} else {
+							{ cobroLabel(p) }
+						}
 					} else {
 						{ noValue }
 					}
@@ -289,7 +293,15 @@ templ ProjectPage(p store.Project, today string, quotes []store.Quote, files []s
 					@EntregaState(p, entrega)
 				</dd>
 				<dt>Estado de cobro</dt>
-				<dd>{ cobroText(p) }</dd>
+				<dd>
+					if p.States.Overdue {
+						<strong class="overdue">{ cobroText(p) }</strong>
+					} else {
+						{ cobroText(p) }
+					}
+					<br/>
+					{ paymentTerms(p) }
+				</dd>
 			}
 		</dl>
 		if p.Status == store.StagePerdido {
@@ -466,6 +478,8 @@ type ProjectCobro struct {
 	// facturación on).
 	PPDFactura     bool
 	CanComplemento bool
+	// PUEFactura is whether it has a P.U.E. factura, which credit doesn't go with (#91).
+	PUEFactura bool
 }
 
 // showComplementos is whether the Cobro table has a Complemento de pago column.
@@ -633,7 +647,39 @@ templ ProjectCobroSection(p store.Project, c ProjectCobro, today string) {
 				<p class="hint">El vendedor del proyecto o un administrador registra los pagos.</p>
 			}
 		}
+		if p.Status == store.StageEnCurso {
+			@creditTerms(p, c)
+		}
 	</section>
+}
+
+// creditTerms is Cobro's Condiciones de pago (#91). Contado shows only the checkbox;
+// static/app.js shows Días de crédito and Guardar once it is checked, and keeps Guardar
+// while there is a credit to remove. Once paid, or for who can't change it, only the
+// terms, if it has credit.
+templ creditTerms(p store.Project, c ProjectCobro) {
+	if c.CanRecord && p.States.Cobro != store.CobroPagado {
+		<h3>Condiciones de pago</h3>
+		<form method="post" action={ templ.URL(projectPath(p.Folio) + "/condiciones") } class="stage-form" data-credit-form data-had-credit?={ p.CreditDays > 0 }>
+			<label>
+				<input type="checkbox" name="credito" value="si" checked?={ p.CreditDays > 0 }/>
+				Se dio crédito
+			</label>
+			<label data-credit-days hidden?={ p.CreditDays == 0 }>
+				Días de crédito
+				<input type="number" name="dias" value={ creditDaysValue(p) } min="1" max={ strconv.Itoa(store.MaxCreditDays) } step="1" inputmode="numeric" required?={ p.CreditDays > 0 }/>
+			</label>
+			<button type="submit" data-credit-save hidden?={ p.CreditDays == 0 }>Guardar<span class="visually-hidden">{ " las condiciones de pago" }</span></button>
+		</form>
+	} else if p.CreditDays > 0 {
+		<h3>Condiciones de pago</h3>
+	}
+	if p.CreditDays > 0 {
+		<p>{ paymentTerms(p) }</p>
+		if c.PUEFactura {
+			<p class="notice warning">{ creditPUEWarning }</p>
+		}
+	}
 }
 
 // followUpAndComments is the one place to write of a proyecto that isn't en curso (issue

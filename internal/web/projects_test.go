@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/gerrygoo/cladex-web"
+	"github.com/gerrygoo/cladex-web/internal/cfdi"
 	"github.com/gerrygoo/cladex-web/internal/money"
 	"github.com/gerrygoo/cladex-web/internal/store"
 	"github.com/gerrygoo/cladex-web/internal/views"
@@ -1097,7 +1098,7 @@ func TestProjectsCobro(t *testing.T) {
 	first, rest := total-total/2, total/2
 	value := func(c money.Centavos) string { return fmt.Sprintf("%d.%02d", c/100, c%100) }
 	body := page(ana)
-	for _, want := range []string{"<dt>Estado de cobro</dt><dd>Pendiente de pago</dd>", "<h2>Cobro</h2>", "Todavía no hay pagos registrados.",
+	for _, want := range []string{"<dt>Estado de cobro</dt><dd>Pendiente de pago<br>Contado</dd>", "<h2>Cobro</h2>", "Todavía no hay pagos registrados.",
 		"<dt>Total del proyecto (con IVA)</dt><dd>" + total.String() + "</dd>", "<dt>Pagado</dt><dd>$0.00</dd>", "<dt>Saldo pendiente</dt><dd>" + total.String() + "</dd>",
 		"<summary>Registrar pago</summary>", `name="monto" value="` + value(total) + `" min="0.01" max="` + value(total) + `"`, `max="` + time.Now().UTC().Format("2006-01-02")[:4],
 		"¿Quieres subir un comprobante de pago?", `name="comprobante" value="no" checked`, `<select name="forma_pago" required>`, "<label data-comprobante-file hidden>"} {
@@ -1145,7 +1146,7 @@ func TestProjectsCobro(t *testing.T) {
 		t.Fatalf("Pagos status = %d, Location %q; body = %s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
 	}
 	body = page(ana)
-	for _, want := range []string{"<dt>Estado de cobro</dt><dd>Pago parcial · Pagado " + first.String() + " de " + total.String() + " · Saldo " + rest.String() + "</dd>",
+	for _, want := range []string{"<dt>Estado de cobro</dt><dd>Pago parcial · Pagado " + first.String() + " de " + total.String() + " · Saldo " + rest.String() + "<br>Contado</dd>",
 		"<td>09/11/2026</td>", "<td>03 - Transferencia electrónica de fondos</td>", "Sin comprobante", "Pago registrado: " + first.String() + " el 09/11/2026 por ana.",
 		`name="monto" value="` + value(rest) + `"`} {
 		if !strings.Contains(body, want) {
@@ -1168,7 +1169,7 @@ func TestProjectsCobro(t *testing.T) {
 	}
 	todayText := today[8:10] + "/" + today[5:7] + "/" + today[:4]
 	body = page(ana)
-	for _, want := range []string{"<dt>Estado de cobro</dt><dd>Pagado · " + todayText + "</dd>",
+	for _, want := range []string{"<dt>Estado de cobro</dt><dd>Pagado · " + todayText + "<br>Contado</dd>",
 		`href="/proyectos/` + folio + `/archivos/` + strconv.FormatInt(payments[1].FileID, 10) + `">transferencia.pdf</a>`,
 		"<dt>Saldo pendiente</dt><dd>$0.00</dd>", "Pago registrado: " + rest.String() + " el " + todayText + " por gerardo con comprobante."} {
 		if !strings.Contains(body, want) {
@@ -1205,7 +1206,7 @@ func TestProjectsCobro(t *testing.T) {
 		t.Fatalf("EliminarPago status = %d; body = %s", rec.Code, rec.Body.String())
 	}
 	body = page(ana)
-	for _, want := range []string{"<dt>Estado de cobro</dt><dd>Pago parcial · Pagado " + rest.String() + " de " + total.String() + " · Saldo " + first.String() + "</dd>",
+	for _, want := range []string{"<dt>Estado de cobro</dt><dd>Pago parcial · Pagado " + rest.String() + " de " + total.String() + " · Saldo " + first.String() + "<br>Contado</dd>",
 		"Pago eliminado: " + first.String() + " del 09/11/2026.", "Se registró dos veces", "<summary>Registrar pago</summary>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page after deleting missing %q", want)
@@ -1302,5 +1303,195 @@ func TestProjectsName(t *testing.T) {
 	project, _ := a.store.ProjectByFolio(context.Background(), folio)
 	if project.Name != "" || project.Label() != folio {
 		t.Errorf("after clearing, Name = %q, Label = %q", project.Name, project.Label())
+	}
+}
+
+// Condiciones de pago on the proyecto's page, Proyectos and Facturas (#91): who may change
+// them and how they read before the factura, once it's due, and paid.
+func TestProjectsCreditTerms(t *testing.T) {
+	a := newTestAuth(t)
+	q := newTestQuotes(t, a)
+	p := NewProjects(a.store)
+	ctx := context.Background()
+	ana := createTestUser(t, a, "ana", "vendedor", "hunter2")
+	carlos := createTestUser(t, a, "carlos", "vendedor", "hunter2")
+	beto := createTestUser(t, a, "beto", "admin", "hunter2")
+	customerID, _, costProductID := seedQuoteBuilderFixtures(t, a)
+	seedPricingSettings(t, a, ana)
+	svc, _ := testFacturacion(t, a, beto)
+	f := NewFacturas(a.store, svc, nil)
+	folio := issueTestQuote(t, a, q, ana, customerID, costProductID)
+	pv := map[string]string{"folio": folio}
+	base := "/proyectos/" + folio
+	project, err := a.store.ProjectByFolio(ctx, folio)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := func(userID int64) string {
+		return doForm(t, a, userID, p.Page, "GET", base, pv, nil, false).Body.String()
+	}
+	terms := func(userID int64, credito, dias string) int {
+		form := url.Values{"dias": {dias}}
+		if credito != "" {
+			form.Set("credito", credito)
+		}
+		return doForm(t, a, userID, p.Condiciones, "POST", base+"/condiciones", pv, form, false).Code
+	}
+	check := func(what, body string, want, gone []string) {
+		t.Helper()
+		for _, w := range want {
+			if !strings.Contains(body, w) {
+				t.Errorf("%s: missing %q", what, w)
+			}
+		}
+		for _, g := range gone {
+			if strings.Contains(body, g) {
+				t.Errorf("%s: still has %q", what, g)
+			}
+		}
+	}
+
+	check("prospecto", page(ana), nil, []string{"Se dio crédito", "Contado"})
+	if code := terms(ana, "si", "30"); code != http.StatusConflict {
+		t.Errorf("credit on a prospecto = %d, want 409", code)
+	}
+	if err := a.store.SetProjectProbability(ctx, project.ID, ana, 90, ""); err != nil {
+		t.Fatal(err)
+	}
+	if rec := receiveOC(t, a, p, ana, folio, ""); rec.Code != http.StatusSeeOther {
+		t.Fatalf("receiveOC = %d", rec.Code)
+	}
+
+	// Contado: the checkbox alone, its field and button hidden.
+	check("contado", page(ana), []string{"<dt>Estado de cobro</dt><dd>Pendiente de pago<br>Contado</dd>", "Se dio crédito",
+		"<label data-credit-days hidden>", "data-credit-save hidden>"}, []string{"data-had-credit", "Crédito "})
+	check("another vendedor", page(carlos), nil, []string{"Se dio crédito"})
+	if code := terms(carlos, "si", "30"); code != http.StatusForbidden {
+		t.Errorf("another vendedor's change = %d, want 403", code)
+	}
+	for _, bad := range []string{"", "0", "-5", "1.5", "treinta", "99999"} {
+		if code := terms(ana, "si", bad); code != http.StatusBadRequest {
+			t.Errorf("%q days = %d, want 400", bad, code)
+		}
+	}
+
+	// 30 days, not invoiced yet.
+	if code := terms(ana, "si", "30"); code != http.StatusSeeOther {
+		t.Fatalf("30 days = %d", code)
+	}
+	waiting := "Crédito 30 días · Vence 30 días después de facturar"
+	check("not invoiced", page(beto), []string{"Pendiente de pago<br>" + waiting, `name="dias" value="30"`, "data-had-credit",
+		"Condiciones de pago: crédito 30 días, registrado por ana el ", "Este proyecto tiene crédito: normalmente su factura es PPD."},
+		[]string{"data-credit-save hidden", "Vencido"})
+	check("another vendedor", page(carlos), []string{"<h3>Condiciones de pago</h3><p>" + waiting}, []string{"Se dio crédito"})
+	table := func(query string) string {
+		return doForm(t, a, carlos, f.List, "GET", "/facturas?"+query, nil, nil, false).Body.String()
+	}
+	row := `id="p-` + folio + `"`
+	check("Facturas", table(""), []string{"Condiciones de pago", waiting}, []string{`<strong class="overdue">Vencido`})
+	check("Facturas, crédito", table("f.condiciones=credito"), []string{row}, nil)
+	check("Facturas, contado", table("f.condiciones=contado"), nil, []string{row})
+	check("Facturas, vencido", table("f.condiciones=vencido"), nil, []string{row})
+
+	// The factura's own Fecha (12/11/2026 in testCFDI) plus the days. A long credit isn't
+	// due; one day is, and shows so everywhere, with what is paid.
+	recordTestFactura(t, a, beto, folio, "PPD")
+	if code := terms(beto, "si", "3650"); code != http.StatusSeeOther {
+		t.Fatalf("an admin's change = %d", code)
+	}
+	check("invoiced", page(ana), []string{"Crédito 3650 días · Vence 09/11/2036"}, []string{"Vencido", "PUE, que es"})
+	if code := terms(ana, "si", "1"); code != http.StatusSeeOther {
+		t.Fatalf("1 day = %d", code)
+	}
+	project, _ = a.store.ProjectByFolio(ctx, folio)
+	if project.States.DueOn != "2026-11-13" {
+		t.Errorf("due on %q, want 2026-11-13", project.States.DueOn)
+	}
+	// Rendered as if on 14/11/2026, so the test doesn't depend on today.
+	project.States.DueOn, project.States.Overdue = "2026-11-13", true
+	project.States.Cobro, project.States.Paid = store.CobroParcial, 100
+	var out strings.Builder
+	if err := views.ProjectPage(*project, "2026-11-14", nil, nil, store.OCReceipt{}, nil, views.ListView{}, nil, false, nil,
+		views.SupplierQuoteView{}, nil, views.ProjectPOs{}, views.ProjectEntrega{}, views.ProjectCobro{}, nil).Render(ctx, &out); err != nil {
+		t.Fatal(err)
+	}
+	check("overdue", out.String(), []string{`<strong class="overdue">Vencido · Pagado $1.00 de ` + project.Total.String() + " · Saldo ",
+		"Crédito 1 día · Vence 13/11/2026"}, nil)
+
+	// Paid, it can't change. Unchecking it before that is Contado again.
+	if code := terms(ana, "", "1"); code != http.StatusSeeOther {
+		t.Fatalf("unchecking = %d", code)
+	}
+	check("contado again", page(ana), []string{"<br>Contado</dd>", "Condiciones de pago: contado, registrado por ana el "}, nil)
+	if err := a.store.RecordPayment(ctx, project.ID, ana, project.Total, "2026-11-12", "03", nil); err != nil {
+		t.Fatal(err)
+	}
+	if code := terms(ana, "si", "30"); code != http.StatusConflict {
+		t.Errorf("credit on a paid proyecto = %d, want 409", code)
+	}
+	check("paid", page(ana), []string{"Pagado · 12/11/2026<br>Contado"}, []string{"Se dio crédito"})
+}
+
+// Credit with a P.U.E. factura warns, on the proyecto and on the factura before it is
+// stamped, and blocks nothing (#91).
+func TestCreditWithPUEFactura(t *testing.T) {
+	a := newTestAuth(t)
+	ctx := context.Background()
+	admin := createTestUser(t, a, "gerry", "admin", "hunter2")
+	svc, _ := testFacturacion(t, a, admin)
+	f := NewFacturas(a.store, svc, nil)
+	p := NewProjects(a.store)
+	folio := facturaFixture(t, a, admin)
+	project, _ := a.store.ProjectByFolio(ctx, folio)
+	id, err := a.store.CreateFacturaDraft(ctx, project.ID, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := a.store.ComprobanteByID(ctx, id)
+	method := func(metodo, forma string) {
+		t.Helper()
+		if err := a.store.UpdateDraft(ctx, id, admin, store.DraftEdit{UsoCFDI: "G01", MetodoPago: metodo, FormaPago: forma, Conceptos: []store.ConceptoEdit{
+			{ID: c.Conceptos[0].ID, SATProductCode: "26121600", SATUnitCode: "MTR", Description: "Cable"}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	warned := func(what string, want bool) {
+		t.Helper()
+		ids := strconv.FormatInt(id, 10)
+		pages := map[string]string{
+			"factura":  doForm(t, a, admin, f.Page, "GET", "/facturas/"+ids, map[string]string{"id": ids}, nil, false).Body.String(),
+			"proyecto": doForm(t, a, admin, p.Page, "GET", "/proyectos/"+folio, map[string]string{"folio": folio}, nil, false).Body.String(),
+		}
+		for name, body := range pages {
+			if got := strings.Contains(body, "Este proyecto tiene crédito y la factura es PUE"); got != want {
+				t.Errorf("%s: %s warns %v, want %v", what, name, got, want)
+			}
+		}
+	}
+	method("PUE", "03")
+	warned("contado, PUE", false)
+	if err := a.store.SetCreditTerms(ctx, project.ID, admin, 30); err != nil {
+		t.Fatal(err)
+	}
+	warned("credit, PUE", true)
+	method("PPD", "99")
+	warned("credit, PPD", false)
+	method("PUE", "03")
+	if err := svc.Validate(ctx, id, admin); err != nil {
+		t.Fatal(err)
+	}
+	warned("ready to stamp", true)
+	if o, err := svc.Stamp(ctx, id, admin); err != nil || o.Result != "stamped" {
+		t.Fatalf("Stamp = %+v, %v", o, err)
+	}
+	// Stamping saved the XML's Fecha as the day it was issued.
+	c, _ = a.store.ComprobanteByID(ctx, id)
+	x, err := cfdi.Parse(c.XML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued, _ := time.Parse("2006-01-02", x.Fecha[:10])
+	if project, _ = a.store.ProjectByFolio(ctx, folio); project.States.DueOn != issued.AddDate(0, 0, 30).Format("2006-01-02") {
+		t.Errorf("due on %q for a factura issued %s", project.States.DueOn, x.Fecha)
 	}
 }

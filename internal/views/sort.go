@@ -208,7 +208,7 @@ var (
 		FilterOption{store.StagePerdido, "Perdido"}, FilterOption{store.StageCancelado, "Cancelado"})
 	projectCobroFilter = enumFilter(
 		FilterOption{store.CobroPendiente, "Pendiente de pago"}, FilterOption{store.CobroParcial, "Pago parcial"},
-		FilterOption{store.CobroPagado, "Pagado"})
+		FilterOption{store.CobroPagado, "Pagado"}, FilterOption{store.CobroVencido, "Vencido"})
 	projectProbabilityFilter = enumFilter(
 		FilterOption{"10", "Inicial"}, FilterOption{"25", "Baja"}, FilterOption{"50", "Media"},
 		FilterOption{"75", "Alta"}, FilterOption{"90", "Inminente"})

@@ -29,9 +29,10 @@ func paymentMethodText(method string) string {
 
 // cobroText is a proyecto's Estado de cobro as its summary shows it (#67): Pago parcial
 // with how much of the total is paid and what is left, Pagado with the day of the last
-// payment.
+// payment. One that is overdue says Vencido first (CobroState) and, if part of it is
+// paid, the same amounts (#91).
 func cobroText(p store.Project) string {
-	text := store.CobroLabels[p.States.Cobro]
+	text := cobroLabel(p)
 	switch p.States.Cobro {
 	case store.CobroParcial:
 		text += " · Pagado " + p.States.Paid.String() + " de " + p.Total.String() + " · Saldo " + p.Balance().String()
@@ -39,6 +40,50 @@ func cobroText(p store.Project) string {
 		text += " · " + dateText(p.States.LastPaidOn)
 	}
 	return text
+}
+
+// cobroLabel is the Estado de cobro in a word: Vencido when it is overdue (#91).
+func cobroLabel(p store.Project) string {
+	if p.States.Overdue {
+		return store.CobroLabels[store.CobroVencido]
+	}
+	return store.CobroLabels[p.States.Cobro]
+}
+
+// paymentTerms is a proyecto's condiciones de pago (#91): "Contado", "Crédito 30 días ·
+// Vence 05/01/2027" or, while it isn't invoiced, "Crédito 30 días · Vence 30 días después
+// de facturar".
+func paymentTerms(p store.Project) string {
+	if p.CreditDays == 0 {
+		return "Contado"
+	}
+	days := store.DaysText(p.CreditDays)
+	if p.States.DueOn == "" {
+		return "Crédito " + days + " · Vence " + days + " después de facturar"
+	}
+	return "Crédito " + days + " · Vence " + dateText(p.States.DueOn)
+}
+
+// creditDaysValue is the Días de crédito field's value, "" for Contado.
+func creditDaysValue(p store.Project) string {
+	if p.CreditDays == 0 {
+		return ""
+	}
+	return strconv.Itoa(p.CreditDays)
+}
+
+// creditPUEWarning is shown where a proyecto with credit meets a P.U.E. factura (#91). It
+// only warns: nothing is blocked.
+const creditPUEWarning = "Este proyecto tiene crédito y la factura es PUE, que es para lo que el cliente ya pagó. Con crédito normalmente se usa PPD; confírmalo con el contador."
+
+// HasPUEFactura reports whether one of the proyecto's facturas, not cancelled, is P.U.E.
+func HasPUEFactura(facturas []store.Comprobante) bool {
+	for _, f := range facturas {
+		if f.Tipo == store.TipoFactura && f.MetodoPago == "PUE" && f.Status != store.CompCancelada {
+			return true
+		}
+	}
+	return false
 }
 
 // centavosValue is an amount as a number field takes it: "7467.98", no sign or commas.

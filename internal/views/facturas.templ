@@ -34,6 +34,8 @@ type FacturaView struct {
 	Sandbox  bool
 	WrongEnv bool
 	Today    string
+	// Credit is whether its proyecto has credit (#91).
+	Credit   bool
 	Success  string
 	Error    string
 }
@@ -130,6 +132,9 @@ templ FacturaPage(v FacturaView, user *NavUser) {
 		</div>
 		@Flash(v.Success)
 		@FormError(v.Error)
+		if v.Credit && c.Tipo == store.TipoFactura && c.MetodoPago == "PUE" && c.Status != store.CompCancelada {
+			<p class="notice warning">{ creditPUEWarning }</p>
+		}
 		<dl class="quote-info">
 			<dt>Estado</dt>
 			<dd>
@@ -584,6 +589,7 @@ templ FacturasPage(b Billing, lv ListView, customers, owners []string, user *Nav
 						<tr>
 							@sortHeader(lv, "No. de proyecto", "folio", false)
 							@columnHeader(lv, "Estado de facturación", "estado", billingStateFilter)
+							@columnHeader(lv, "Condiciones de pago", "condiciones", billingTermsFilter)
 							@columnHeader(lv, "Cliente", "cliente", choiceFilter(customers))
 							@sortHeader(lv, "Costo sin IVA", "costo", true)
 							@sortHeader(lv, "Precio de venta sin IVA", "precio", true)
@@ -606,6 +612,13 @@ templ FacturasPage(b Billing, lv ListView, customers, owners []string, user *Nav
 										<br/>
 										<strong class="overdue">{ w }</strong>
 									}
+								</td>
+								<td>
+									if r.States.Overdue {
+										<strong class="overdue">{ cobroLabel(r.Project) }</strong>
+										<br/>
+									}
+									{ paymentTerms(r.Project) }
 								</td>
 								<td class="customer">{ r.CustomerName }</td>
 								<td class="num">{ r.Cost().String() }</td>
@@ -633,7 +646,7 @@ templ FacturasPage(b Billing, lv ListView, customers, owners []string, user *Nav
 					<tfoot>
 						<tr>
 							<th scope="row">Total</th>
-							<td colspan="2">{ countAnnouncementPlain(len(b.Rows), "proyecto", "proyectos") }</td>
+							<td colspan="3">{ countAnnouncementPlain(len(b.Rows), "proyecto", "proyectos") }</td>
 							<td class="num">{ totals.Cost.String() }</td>
 							<td class="num">{ totals.Price.String() }</td>
 							<td class="num">{ totals.Profit.String() }</td>
@@ -683,6 +696,9 @@ templ ManualFacturaForm(p store.Project, today string, primary bool) {
 		<fieldset>
 			<legend>Si la factura es PUE</legend>
 			<p class="hint">Una factura PUE solo se emite cuando el cliente ya pagó: el pago se registra en Cobro con esta fecha. Si no se ha cobrado, la factura debe ser PPD.</p>
+			if p.CreditDays > 0 {
+				<p class="notice warning">Este proyecto tiene crédito: normalmente su factura es PPD. Si es PUE, confírmalo con el contador.</p>
+			}
 			<label>
 				<input type="checkbox" name="cobrado" value="si"/>
 				Ya se cobró

@@ -28,9 +28,15 @@ Si un proyecto *Pendiente complemento de pago* tiene un pago en Cobro sin su com
 su estado avisa cuando se acerca o ya pasó la fecha límite del SAT, el **día 5 del mes
 siguiente al pago**: *"Complemento vence el …"* o *"Complemento vencido (…)"*.
 
+La columna **Condiciones de pago** dice *Contado*, *Crédito 30 días · Vence [fecha]* o, si
+todavía no hay factura, *Vence 30 días después de facturar*. Si ya venció y no está pagado,
+dice **Vencido**, resaltado. Se registran en el proyecto: ver [Condiciones de
+pago](proyectos.md#condiciones-de-pago-contado-o-crédito). Al ordenar, primero va Contado y
+luego los créditos, del vencimiento más antiguo al más reciente.
+
 Primero salen los pendientes, luego los que esperan su comprobante de pago y al final los
 facturados, cada grupo del más antiguo al más reciente. Como en el Pronóstico, haz clic en
-un encabezado para ordenar y usa el embudo de **Estado de facturación**, **Cliente** o
+un encabezado para ordenar y usa el embudo de **Estado de facturación**, **Condiciones de pago**, **Cliente** o
 **Vendedor** para filtrar. Para facturar, abre el proyecto desde su número.
 
 ## Antes de facturar

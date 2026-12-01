@@ -174,6 +174,7 @@ func NewMux(build Build, staticFS fs.FS, guide *guia.Guide, db *store.Store, coo
 	mux.Handle("POST /proyectos/{folio}/nombre", authed(projects.Nombre))
 	mux.Handle("POST /proyectos/{folio}/oc", authed(projects.OC))
 	mux.Handle("POST /proyectos/{folio}/pagos", authed(projects.Pagos))
+	mux.Handle("POST /proyectos/{folio}/condiciones", authed(projects.Condiciones))
 	mux.Handle("POST /proyectos/{folio}/pagos/{id}/eliminar", admin(projects.EliminarPago))
 	mux.Handle("POST /proyectos/{folio}/pagos/{id}/complemento", admin(facturas.Complemento))
 	mux.Handle("GET /proyectos/{folio}/archivos/{id}", authed(projects.Archivo))

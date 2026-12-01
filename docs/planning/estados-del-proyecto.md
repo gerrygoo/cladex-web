@@ -360,3 +360,26 @@ only offered with no complemento in force.
   product without its own (Gerry's earlier fallback decision), so "Faltan datos para
   facturar" lists only lines left with no code at all.
 - P.P.D. → forma 99 and P.U.E. ≠ 99 were already enforced (draft form and validation).
+
+## Built 2026-11-30: page order and condiciones de pago (#91)
+
+Gerry approved the split and the rules on 2026-11-30.
+
+- **Page order.** En curso (Cerrado · Ganado included), the page follows the sale, with
+  the QL supplier's quote right before the supplier O.C. and the history last. The other
+  stages keep theirs.
+- **`projects.credit_days`** (0056), NULL for Contado. The due day and **Vencido** are
+  derived, like the three states, but in the project queries (`dueOnSQL`, `overdueSQL`),
+  not the view, so 0056 doesn't have to rebuild it. They also use Mexico City's today
+  whatever the viewer's zone.
+- **`comprobantes.issued_on`** (0056) is the XML's `Fecha`: `stamped_at` is UTC for what
+  the app stamps and local for what's recorded by hand, and it isn't the issue day. The due
+  day uses the same factura as Estado de facturación, so cancelling it leaves none, and a
+  replacement counts from its own date. A typed folio uses its typed date.
+- **Vencido** starts the day after the due day, keeps the amounts of a partial payment,
+  and is shown and filtered in Proyectos and Facturas too. An overdue proyecto matches
+  both Vencido and its other state (`filterColumn.also`).
+- **Credit with P.U.E.** only warns. The fiscal rule is the contador's to confirm.
+- **Limits:** changed by its vendedor and admins, until Pagado; undoing the O.C. clears
+  it. Not done (out of #91's scope): emails, default terms per client, the Dashboard
+  section, Siguiente paso and moving the complemento to Cobro.

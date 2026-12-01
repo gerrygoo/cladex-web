@@ -251,6 +251,26 @@
     field.querySelector("input").required = yes;
   });
 
+  // Condiciones de pago (issue #91): Días de crédito and Guardar show once "Se dio
+  // crédito" is checked. Guardar stays if there was a credit, to take it off. Hidden, the
+  // field is disabled so it can't block the form. The server checks it too.
+  var creditForm = function (form) {
+    var on = form.querySelector("[name=credito]").checked;
+    var field = form.querySelector("[data-credit-days]");
+    field.hidden = !on;
+    field.querySelector("input").required = on;
+    field.querySelector("input").disabled = !on;
+    form.querySelector("[data-credit-save]").hidden = !on && !form.hasAttribute("data-had-credit");
+  };
+  document.addEventListener("change", function (e) {
+    var form = e.target.closest && e.target.closest("[data-credit-form]");
+    if (form && e.target.name === "credito") creditForm(form);
+  });
+  // A reload or Back may restore the checkbox without a change event.
+  window.addEventListener("pageshow", function () {
+    document.querySelectorAll("[data-credit-form]").forEach(creditForm);
+  });
+
   // Mark the nav link of the page, or else of the section it belongs to
   // (/cotizaciones/nueva is Nueva cotización; /cotizaciones/QS0001 is under Ver
   // cotizaciones).

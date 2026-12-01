@@ -157,10 +157,10 @@ func (s *Store) RecordManualFactura(ctx context.Context, projectID, userID int64
 		ref := xmlFolio(x)
 		res, err := tx.ExecContext(ctx, `
 			INSERT INTO comprobantes (tipo, project_id, quote_id, status, origen, ext_folio, uso_cfdi, metodo_pago,
-				forma_pago, moneda, subtotal, iva, total, uuid, xml, stamped_at, pdf_file_id, created_by)
-			VALUES ('factura', ?, ?, 'timbrada', 'manual', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				forma_pago, moneda, subtotal, iva, total, uuid, xml, issued_on, stamped_at, pdf_file_id, created_by)
+			VALUES ('factura', ?, ?, 'timbrada', 'manual', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?)`,
 			projectID, quoteID, nullIfEmpty(ref), nullIfEmpty(x.Receptor.UsoCFDI), x.MetodoPago,
-			nullIfEmpty(x.FormaPago), moneda, subtotal, iva, total, uuid, string(m.XML), x.Timbre.FechaTimbrado, pdfID, userID)
+			nullIfEmpty(x.FormaPago), moneda, subtotal, iva, total, uuid, string(m.XML), issuedOn(string(m.XML)), x.Timbre.FechaTimbrado, pdfID, userID)
 		if err != nil {
 			return err
 		}
@@ -370,10 +370,10 @@ func (s *Store) RecordManualComplemento(ctx context.Context, facturaID, userID i
 		ref := xmlFolio(x)
 		res, err := tx.ExecContext(ctx, `
 			INSERT INTO comprobantes (tipo, project_id, quote_id, related_id, status, origen, ext_folio, forma_pago, moneda,
-				pago_fecha, subtotal, iva, total, uuid, xml, stamped_at, pdf_file_id, created_by)
-			VALUES ('pago', ?, ?, ?, 'timbrada', 'manual', ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?)`,
+				pago_fecha, subtotal, iva, total, uuid, xml, issued_on, stamped_at, pdf_file_id, created_by)
+			VALUES ('pago', ?, ?, ?, 'timbrada', 'manual', ?, ?, ?, ?, 0, 0, ?, ?, ?, NULLIF(?, ''), ?, ?, ?)`,
 			projectID, quoteID, facturaID, nullIfEmpty(ref), nullIfEmpty(forma), moneda, paidOn, amount, uuid,
-			string(m.XML), x.Timbre.FechaTimbrado, pdfID, userID)
+			string(m.XML), issuedOn(string(m.XML)), x.Timbre.FechaTimbrado, pdfID, userID)
 		if err != nil {
 			return err
 		}
