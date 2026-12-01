@@ -229,3 +229,120 @@ func TestPriceListKgPriceQALC(t *testing.T) {
 		t.Errorf("a QG list of mixed costs per kg:\n%s", body)
 	}
 }
+
+// A cotización informativa has only the products picked one by one, priced as a price
+// list at the familia's margins, and is kept on the lead, apart from its price lists,
+// without a quote or a proyecto (#82).
+func TestInformativeQuote(t *testing.T) {
+	a := newTestAuth(t)
+	q := newTestQuotes(t, a)
+	h := NewPriceLists(q)
+	userID := createTestUser(t, a, "vendedor1", "vendedor", "hunter2")
+	_, flatID, costID := seedQuoteBuilderFixtures(t, a)
+	setDefaultMarginPercent(t, a, userID, "30") // $70 → $100.00, $45 → $64.29
+	ctx := context.Background()
+	qaID, _ := a.store.QuoteTypeIDByPrefix(ctx, "QA")
+	qa, flat, cost := strconv.FormatInt(qaID, 10), strconv.FormatInt(flatID, 10), strconv.FormatInt(costID, 10)
+	leadID, err := a.store.CreateLead(ctx, store.LeadInput{ContactName: "Juan Pérez", Phone: "55", UserID: userID}, "", userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lead := strconv.FormatInt(leadID, 10)
+	path := "/listas-de-precios/nueva?doc=informativa&tipo=" + qa
+
+	if rec := doForm(t, a, userID, h.NewPage, "GET", path, nil, nil, false); rec.Code != http.StatusNotFound {
+		t.Errorf("without a lead = %d, want 404", rec.Code)
+	}
+	picked := func(id string) string { return `name="producto" value="` + id + `"` }
+	offered := func(id string) string { return `name="add_product_id" value="` + id + `"` }
+	check := func(body string, in, out []string) {
+		t.Helper()
+		for _, want := range in {
+			if !strings.Contains(body, want) {
+				t.Errorf("missing %q", want)
+			}
+		}
+		for _, no := range out {
+			if strings.Contains(body, no) {
+				t.Errorf("has %q", no)
+			}
+		}
+	}
+	rec := doForm(t, a, userID, h.NewPage, "GET", path+"&lead="+lead, nil, nil, false)
+	check(rec.Body.String(), []string{"<h1>Cotización informativa QA", "Agrega abajo los productos que pidió.", offered(flat), offered(cost)},
+		[]string{`name="producto"`, "Esta familia no tiene"})
+
+	form := url.Values{"doc": {"informativa"}, "tipo": {qa}, "lead": {lead}, "para": {"Juan Pérez"}, "delivery_time": {"2 semanas"}}
+	build := func(extra url.Values) (int, string, string) {
+		t.Helper()
+		f := url.Values{}
+		for _, src := range []url.Values{form, extra} {
+			for k, v := range src {
+				f[k] = v
+			}
+		}
+		rec := doForm(t, a, userID, h.Build, "POST", "/listas-de-precios/nueva", nil, f, false)
+		return rec.Code, rec.Body.String(), rec.Header().Get("Location")
+	}
+	if code, body, _ := build(url.Values{"generar": {"1"}}); code != http.StatusUnprocessableEntity || !strings.Contains(body, "La cotización no tiene productos") {
+		t.Errorf("Generar without products = %d", code)
+	}
+
+	// Added at quantity 1, it stops being offered.
+	_, body, _ := build(url.Values{"add_product_id": {flat}})
+	check(body, []string{picked(flat), `name="qty_` + flat + `" value="1"`, "$100.00", offered(cost)}, []string{offered(flat), picked(cost)})
+	// The form's first submit button, the one Enter uses, is a plain Recalcular.
+	formAt := strings.Index(body, `action="/listas-de-precios/nueva"`)
+	first := body[formAt+strings.Index(body[formAt:], "<button"):]
+	if first = first[:strings.Index(first, "</button>")]; !strings.HasSuffix(first, "Recalcular") || strings.Contains(first, "name=") {
+		t.Errorf("first submit button = %s", first)
+	}
+
+	// Adding another keeps the quantity typed and the order; a product is there once.
+	form["producto"] = []string{flat}
+	form.Set("qty_"+flat, "1000")
+	_, body, _ = build(url.Values{"add_product_id": {cost}})
+	check(body, []string{`value="1000"`, "$100,000.00", "$64.29"}, nil)
+	if strings.Index(body, picked(flat)) > strings.Index(body, picked(cost)) {
+		t.Error("the products aren't in the order picked")
+	}
+	if _, body, _ = build(url.Values{"add_product_id": {flat}}); strings.Count(body, picked(flat)) != 1 || !strings.Contains(body, `value="1000"`) {
+		t.Error("adding a product twice repeats it or loses its quantity")
+	}
+	// Quitar takes it off; the search finds only what it matches, and keeps the picks.
+	_, body, _ = build(url.Values{"producto": {flat, cost}, "quitar": {flat}})
+	check(body, []string{picked(cost), offered(flat)}, []string{picked(flat)})
+	_, body, _ = build(url.Values{"q": {"nada así"}})
+	check(body, []string{picked(flat), "Ningún producto por agregar coincide"}, []string{offered(cost)})
+	// Products of other familias can't be added.
+	ccsID, _ := seedCCSProduct(t, a)
+	_, body, _ = build(url.Values{"add_product_id": {strconv.FormatInt(ccsID, 10)}})
+	check(body, nil, []string{picked(strconv.FormatInt(ccsID, 10))})
+
+	code, body, loc := build(url.Values{"generar": {"1"}})
+	if code != http.StatusSeeOther || !strings.HasPrefix(loc, "/leads/"+lead+"?informativa=") {
+		t.Fatalf("Generar = %d → %q:\n%s", code, loc, body)
+	}
+	kept, err := a.store.ListPriceLists(ctx, leadID)
+	if err != nil || len(kept) != 1 || kept[0].Kind != store.PriceListInformative || kept[0].Lines != 1 || kept[0].MarginMicros != 300_000 || kept[0].ValidUntil == "" {
+		t.Fatalf("kept = %+v, %v", kept, err)
+	}
+	if name := views.PriceListPDFName(kept[0]); !strings.HasPrefix(name, "Cotización informativa QA") {
+		t.Errorf("PDF name = %q", name)
+	}
+	if data, _ := a.store.PriceListPDF(ctx, kept[0].ID); !strings.HasPrefix(string(data), "%PDF") {
+		t.Error("no PDF kept")
+	}
+	if comments, _ := a.store.ListLeadComments(ctx, leadID); len(comments) != 1 || !strings.HasPrefix(comments[0].Body, "Cotización informativa ") {
+		t.Errorf("lead history = %+v", comments)
+	}
+	body = doForm(t, a, userID, NewLeads(a.store).Page, "GET", "/leads/"+lead, map[string]string{"id": lead}, nil, false).Body.String()
+	at, lists := strings.Index(body, `id="informativas"`), strings.Index(body, `id="listas"`)
+	if at < 0 || lists < at || !strings.Contains(body[at:lists], views.PriceListPDFPath(kept[0])) || strings.Contains(body[lists:], views.PriceListPDFPath(kept[0])) ||
+		!strings.Contains(body[at:lists], "Crear cotización informativa") {
+		t.Error("the lead's page doesn't list it under Cotización informativa only")
+	}
+	if body := doForm(t, a, userID, h.List, "GET", "/listas-de-precios", nil, nil, false).Body.String(); strings.Contains(body, "Juan Pérez") {
+		t.Error("Listas de precios lists a cotización informativa")
+	}
+}

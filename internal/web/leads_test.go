@@ -55,7 +55,7 @@ func TestLeadsFlow(t *testing.T) {
 	// Emilio's order (#82): what's sent to the lead, then seguimiento, its data, and last
 	// what it becomes.
 	last := 0
-	for _, section := range []string{`<dl class="quote-info">`, `id="listas"`, `id="historial"`, `id="datos"`, `id="cliente"`} {
+	for _, section := range []string{`<dl class="quote-info">`, `id="informativas"`, `id="listas"`, `id="historial"`, `id="datos"`, `id="cliente"`} {
 		at := strings.Index(rec.Body.String(), section)
 		if at <= last {
 			t.Errorf("lead page: %s is missing or out of order", section)

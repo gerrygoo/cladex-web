@@ -8,9 +8,17 @@ import (
 	"github.com/gerrygoo/cladex-web/internal/money"
 )
 
+// What a price_lists row is (migrations/0055_informative_quotes.sql): the whole familia, or
+// only the products picked for a lead (a cotización informativa).
+const (
+	PriceListFull        = "lista"
+	PriceListInformative = "informativa"
+)
+
 // PriceList is a price_lists row without its PDF (migrations/0049_price_lists.sql).
 type PriceList struct {
 	ID           int64
+	Kind         string
 	QuoteTypeID  int64
 	TypePrefix   string
 	FamilyName   string
@@ -28,6 +36,7 @@ type PriceList struct {
 
 // NewPriceList is a generated price list to keep.
 type NewPriceList struct {
+	Kind         string
 	QuoteTypeID  int64
 	FamilyName   string
 	LeadID       *int64
@@ -48,10 +57,10 @@ func (s *Store) CreatePriceList(ctx context.Context, pl NewPriceList) (int64, er
 	var id int64
 	err := s.inTx(ctx, "create price list", func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `
-			INSERT INTO price_lists (quote_type_id, family_name, lead_id, recipient, user_id,
+			INSERT INTO price_lists (kind, quote_type_id, family_name, lead_id, recipient, user_id,
 				margin_name, margin_micros, valid_until, lines, pdf)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			pl.QuoteTypeID, pl.FamilyName, pl.LeadID, pl.Recipient, pl.UserID,
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			pl.Kind, pl.QuoteTypeID, pl.FamilyName, pl.LeadID, pl.Recipient, pl.UserID,
 			pl.MarginName, int64(pl.MarginMicros), pl.ValidUntil, pl.Lines, pl.PDF)
 		if err != nil {
 			return err
@@ -68,7 +77,7 @@ func (s *Store) CreatePriceList(ctx context.Context, pl NewPriceList) (int64, er
 }
 
 const priceListSelect = `
-	SELECT pl.id, pl.quote_type_id, t.prefix, pl.family_name, pl.lead_id, COALESCE(l.contact_name, ''),
+	SELECT pl.id, pl.kind, pl.quote_type_id, t.prefix, pl.family_name, pl.lead_id, COALESCE(l.contact_name, ''),
 		pl.recipient, pl.user_id, u.name, pl.margin_name, pl.margin_micros, pl.valid_until,
 		pl.lines, pl.created_at
 	FROM price_lists pl
@@ -79,7 +88,7 @@ const priceListSelect = `
 func scanPriceList(row interface{ Scan(...any) error }) (*PriceList, error) {
 	var p PriceList
 	var leadID sql.NullInt64
-	if err := row.Scan(&p.ID, &p.QuoteTypeID, &p.TypePrefix, &p.FamilyName, &leadID, &p.LeadName,
+	if err := row.Scan(&p.ID, &p.Kind, &p.QuoteTypeID, &p.TypePrefix, &p.FamilyName, &leadID, &p.LeadName,
 		&p.Recipient, &p.UserID, &p.UserName, &p.MarginName, &p.MarginMicros, &p.ValidUntil,
 		&p.Lines, &p.CreatedAt); err != nil {
 		return nil, err
@@ -90,8 +99,8 @@ func scanPriceList(row interface{ Scan(...any) error }) (*PriceList, error) {
 	return &p, nil
 }
 
-// ListPriceLists returns the price lists made for lead leadID (0: every one), newest
-// first.
+// ListPriceLists returns the price lists and cotizaciones informativas (see Kind) made
+// for lead leadID (0: every one), newest first.
 func (s *Store) ListPriceLists(ctx context.Context, leadID int64) ([]PriceList, error) {
 	rows, err := s.db.QueryContext(ctx, priceListSelect+`
 		WHERE ? = 0 OR pl.lead_id = ? ORDER BY pl.created_at DESC, pl.id DESC`, leadID, leadID)

@@ -225,6 +225,8 @@ type LeadPageData struct {
 	// ListTypes are the tipos a price list can be made of; PriceLists those sent.
 	ListTypes  []store.QuoteType
 	PriceLists []store.PriceList
+	// Informatives are its cotizaciones informativas.
+	Informatives []store.PriceList
 	Customers []store.Customer
 	Users     []store.User
 	Form      LeadFormValues
@@ -291,10 +293,22 @@ templ LeadPage(d LeadPageData, user *NavUser) {
 				</dd>
 			}
 		</dl>
+		<section id="informativas">
+			<h2>Cotización informativa</h2>
+			<p>Solo con los productos que pidió. No crea un proyecto ni cuenta en Pronóstico.</p>
+			if l.Open() && len(d.ListTypes) > 0 {
+				@PriceListTypePicker(d.ListTypes, l.ID, true)
+			}
+			if len(d.Informatives) > 0 {
+				@PriceListsTable(d.Informatives, false)
+			} else {
+				<p>Todavía no se le ha enviado ninguna.</p>
+			}
+		</section>
 		<section id="listas">
 			<h2>Listas de precios</h2>
 			if l.Open() && len(d.ListTypes) > 0 {
-				@PriceListTypePicker(d.ListTypes, l.ID)
+				@PriceListTypePicker(d.ListTypes, l.ID, false)
 			}
 			if len(d.PriceLists) > 0 {
 				@PriceListsTable(d.PriceLists, false)

@@ -83,6 +83,8 @@ type QuoteDocument struct {
 	// PriceList prints the document as a lista de precios (#82): "Para", "Lista de
 	// precios" (Folio holds the familia) and "Precios vigentes hasta" in the header.
 	PriceList bool
+	// Informative, with PriceList, names it a cotización informativa instead (#82).
+	Informative bool
 	// Created is the PDF's embedded creation date: issued_at for an issued quote, so
 	// every reprint is byte-identical; zero (render time) for a draft preview.
 	Created time.Time
@@ -151,9 +153,13 @@ func buildQuoteTypst(doc QuoteDocument) string {
 		layout = strings.Replace(layout, quoteAddress, "[]", 1)
 	}
 	if doc.PriceList {
+		title := "Lista de precios"
+		if doc.Informative {
+			title = "Cotización informativa"
+		}
 		layout = strings.NewReplacer(
 			"[*Cliente:* #customerName]", "[*Para:* #customerName]",
-			"[*Número de cotización:* #folio]", "[*Lista de precios:* #folio]",
+			"[*Número de cotización:* #folio]", "[*"+title+":* #folio]",
 			"[*Fecha de cotización:* #fecha]", "[*Fecha:* #fecha]",
 			"[*Vencimiento:* #vencimiento]", "[*Precios vigentes hasta:* #vencimiento]",
 		).Replace(layout)

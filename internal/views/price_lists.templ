@@ -40,15 +40,34 @@ type PriceListBuilder struct {
 	Rows             []PriceListRow
 	Totals           pricing.Totals
 	ShowKg           bool
+	// Informative: a cotización informativa, whose Rows are the products picked; Picker
+	// offers the rest of the familia.
+	Informative bool
+	Picker      ProductPicker
 	ValidUntil       string
 	Error            string
 	// NoUnit are the SKUs without a unit: the list prints a bare quantity for them.
 	NoUnit []string
 }
 
+// PriceListKindLabel names a kind of price list.
+func PriceListKindLabel(kind string) string {
+	if kind == store.PriceListInformative {
+		return "Cotización informativa"
+	}
+	return "Lista de precios"
+}
+
+func (b PriceListBuilder) title() string {
+	if b.Informative {
+		return PriceListKindLabel(store.PriceListInformative)
+	}
+	return PriceListKindLabel(store.PriceListFull)
+}
+
 // PriceListPDFName is the list's file name: "Lista de precios Cable CCA 2026-11-18.pdf".
 func PriceListPDFName(pl store.PriceList) string {
-	name := "Lista de precios " + pdfNamePart(pl.TypePrefix)
+	name := PriceListKindLabel(pl.Kind) + " " + pdfNamePart(pl.TypePrefix)
 	if len(pl.CreatedAt) >= 10 {
 		name += " " + pl.CreatedAt[:10]
 	}
@@ -72,11 +91,15 @@ func priceListFor(pl store.PriceList) string {
 	return "—"
 }
 
-// PriceListTypePicker is the "make a list" form: a tipo and, for a lead's, its id.
-templ PriceListTypePicker(types []store.QuoteType, leadID int64) {
+// PriceListTypePicker is the "make a list" (or a cotización informativa) form: a tipo
+// and, for a lead's, its id.
+templ PriceListTypePicker(types []store.QuoteType, leadID int64, informative bool) {
 	<form method="get" action="/listas-de-precios/nueva" class="stage-form">
 		if leadID != 0 {
 			<input type="hidden" name="lead" value={ strconv.FormatInt(leadID, 10) }/>
+		}
+		if informative {
+			<input type="hidden" name="doc" value={ store.PriceListInformative }/>
 		}
 		<label>
 			Familia (tipo de cotización)
@@ -86,7 +109,11 @@ templ PriceListTypePicker(types []store.QuoteType, leadID int64) {
 				}
 			</select>
 		</label>
-		<button type="submit">Armar lista de precios</button>
+		if informative {
+			<button type="submit">Crear cotización informativa</button>
+		} else {
+			<button type="submit">Armar lista de precios</button>
+		}
 	</form>
 }
 
@@ -97,7 +124,7 @@ templ PriceListsTable(lists []store.PriceList, withLead bool) {
 			<thead>
 				<tr>
 					<th>Fecha</th>
-					<th>Lista</th>
+					<th>Familia</th>
 					<th>Para</th>
 					<th>Margen</th>
 					<th>Vigente hasta</th>
@@ -139,7 +166,7 @@ templ PriceListsPage(lists []store.PriceList, types []store.QuoteType, lv ListVi
 			@HelpLink(HelpListasDePrecios)
 		</div>
 		<p>Todos los productos de una familia con su precio, su vigencia y los términos y condiciones de su tipo de cotización. Para enviársela a un lead, ármala desde su página: queda en su historial.</p>
-		@PriceListTypePicker(types, 0)
+		@PriceListTypePicker(types, 0, false)
 		<h2>Listas hechas</h2>
 		@PriceListsTable(lists, true)
 		@listPager(lv, false)
@@ -150,16 +177,26 @@ templ PriceListsPage(lists []store.PriceList, types []store.QuoteType, lv ListVi
 // its quantity (1 to start; 0 leaves it off), priced at the chosen margin. Recalcular is
 // the form's default button; Generar PDF keeps the list.
 templ PriceListBuilderPage(b PriceListBuilder, user *NavUser) {
-	@Layout("Lista de precios "+b.Type.Prefix, user) {
+	@Layout(b.title()+" "+b.Type.Prefix, user) {
 		<div class="page-title">
-			<h1>Lista de precios { priceListTypeLabel(b.Type) }</h1>
-			@HelpLink(HelpListaDePreciosArmar)
+			<h1>{ b.title() } { priceListTypeLabel(b.Type) }</h1>
+			if b.Informative {
+				@HelpLink(HelpCotizacionInformativa)
+			} else {
+				@HelpLink(HelpListaDePreciosArmar)
+			}
 		</div>
 		if b.Lead != nil {
 			<p>Para el lead <a href={ templ.URL(leadPath(b.Lead.ID)) }>{ b.Lead.Label() }</a>; queda en su historial.</p>
 		}
 		@FormError(b.Error)
 		<form method="post" action="/listas-de-precios/nueva">
+			// Enter in a field submits through the form's first submit button: make it
+			// Recalcular, not a product's Quitar or Agregar.
+			<button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true">Recalcular</button>
+			if b.Informative {
+				<input type="hidden" name="doc" value={ store.PriceListInformative }/>
+			}
 			<input type="hidden" name="tipo" value={ strconv.FormatInt(b.Type.ID, 10) }/>
 			if b.Lead != nil {
 				<input type="hidden" name="lead" value={ strconv.FormatInt(b.Lead.ID, 10) }/>
@@ -217,7 +254,7 @@ templ PriceListBuilderPage(b PriceListBuilder, user *NavUser) {
 			}
 			<p>Precios en pesos (MXN), vigentes hasta el <strong>{ dateText(b.ValidUntil) }</strong>.</p>
 			if len(b.NoUnit) > 0 && !b.ShowKg {
-				<p class="hint">Sin unidad en el catálogo, la lista no dice si es metro, pieza o caja: { strings.Join(b.NoUnit, ", ") }. Un administrador la pone en Productos.</p>
+				<p class="hint">Sin unidad en el catálogo, el PDF no dice si es metro, pieza o caja: { strings.Join(b.NoUnit, ", ") }. Un administrador la pone en Productos.</p>
 			}
 			<div class="table-scroll">
 				<table class={ templ.KV("kg-lines", b.ShowKg) }>
@@ -238,7 +275,15 @@ templ PriceListBuilderPage(b PriceListBuilder, user *NavUser) {
 					</thead>
 					<tbody>
 						if len(b.Rows) == 0 {
-							<tr><td colspan="7">Esta familia no tiene productos.</td></tr>
+							<tr>
+								<td colspan="7">
+									if b.Informative {
+										Agrega abajo los productos que pidió.
+									} else {
+										Esta familia no tiene productos.
+									}
+								</td>
+							</tr>
 						}
 						for _, row := range b.Rows {
 							<tr class={ templ.KV("excluded", row.Excluded) }>
@@ -249,6 +294,10 @@ templ PriceListBuilderPage(b PriceListBuilder, user *NavUser) {
 								</td>
 								<td>
 									{ row.Label }
+									if b.Informative {
+										<input type="hidden" name="producto" value={ strconv.FormatInt(row.ProductID, 10) }/>
+										<button type="submit" name="quitar" value={ strconv.FormatInt(row.ProductID, 10) } class="inline-button">Quitar<span class="visually-hidden">{ " " + row.Label }</span></button>
+									}
 									if row.Error != "" {
 										<p class="error">{ row.Error }</p>
 									} else if row.Priced != nil && row.Priced.Error != "" {
@@ -284,7 +333,13 @@ templ PriceListBuilderPage(b PriceListBuilder, user *NavUser) {
 									if row.Priced != nil && row.Priced.Error == "" {
 										{ row.Priced.LineTotal.String() }
 									} else if row.Excluded {
-										<small>No va en la lista</small>
+										<small>
+											if b.Informative {
+												No va en la cotización
+											} else {
+												No va en la lista
+											}
+										</small>
 									}
 								</td>
 							</tr>
@@ -293,12 +348,62 @@ templ PriceListBuilderPage(b PriceListBuilder, user *NavUser) {
 					@quoteTotals(b.Totals, priceListTotalsLead(b.ShowKg), 0)
 				</table>
 			</div>
-			<p class="hint">Cambia una cantidad (p. ej. 1,000 m) para que la lista muestre ese total; pon 0 para quitar un producto.</p>
+			if b.Informative {
+				@informativeProducts(b.Picker)
+			} else {
+				<p class="hint">Cambia una cantidad (p. ej. 1,000 m) para que la lista muestre ese total; pon 0 para quitar un producto.</p>
+			}
 			<button type="submit">Recalcular</button>
 			<button type="submit" name="generar" value="1" class="primary">Generar PDF</button>
 		</form>
 		<script src={ Asset("margin.js") } defer></script>
 	}
+}
+
+// informativeProducts offers the familia's products to a cotización informativa, as the
+// quote builder does. Every button posts the whole form, so nothing typed is lost.
+templ informativeProducts(picker ProductPicker) {
+	<section class="quote-add" aria-labelledby="agregar-productos">
+		<h2 id="agregar-productos">Agregar productos</h2>
+		<input type="hidden" name="q_mostrada" value={ picker.Query }/>
+		<input type="hidden" name="pagina_mostrada" value={ strconv.Itoa(picker.Page) }/>
+		<div class="toolbar">
+			<input
+				type="search"
+				name="q"
+				placeholder="Buscar producto por SKU o descripción…"
+				aria-label="Buscar producto por SKU o descripción"
+				value={ picker.Query }
+			/>
+			<button type="submit">Buscar</button>
+		</div>
+		<div id="product-search-results">
+			if len(picker.Products) > 0 {
+				<ul>
+					for _, p := range picker.Products {
+						<li>
+							<button type="submit" name="add_product_id" value={ strconv.FormatInt(p.ID, 10) }>{ p.SKU } — { p.Description }</button>
+						</li>
+					}
+				</ul>
+				if picker.TotalPages > 1 {
+					<nav class="pager" aria-label="Páginas de productos">
+						if picker.Page > 1 {
+							<button type="submit" name="pagina" value={ strconv.Itoa(picker.Page - 1) }>« Anterior</button>
+						}
+						<span>Página { strconv.Itoa(picker.Page) } de { strconv.Itoa(picker.TotalPages) } · { strconv.Itoa(picker.Total) } productos</span>
+						if picker.Page < picker.TotalPages {
+							<button type="submit" name="pagina" value={ strconv.Itoa(picker.Page + 1) }>Siguiente »</button>
+						}
+					</nav>
+				}
+			} else if picker.Query != "" {
+				<p>Ningún producto por agregar coincide con «{ picker.Query }».</p>
+			} else {
+				<p>No quedan productos de esta familia por agregar.</p>
+			}
+		</div>
+	</section>
 }
 
 func priceListTotalsLead(kg bool) int {

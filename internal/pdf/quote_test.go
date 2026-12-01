@@ -223,6 +223,9 @@ func TestPriceListHeader(t *testing.T) {
 			t.Errorf("price list source missing %q", want)
 		}
 	}
+	if info := buildQuoteTypst(QuoteDocument{Folio: "Cable CCA", PriceList: true, Informative: true}); !strings.Contains(info, "[*Cotización informativa:* #folio]") || strings.Contains(info, "Lista de precios") {
+		t.Error("a cotización informativa isn't named so")
+	}
 	if strings.Contains(src, "Número de cotización") {
 		t.Error("price list still says Número de cotización")
 	}

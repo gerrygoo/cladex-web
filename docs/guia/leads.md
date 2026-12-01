@@ -79,6 +79,26 @@ Con **Reabrir lead** vuelve a estar abierto.
 Los leads que antes se convirtieron en proyecto siguen como *Convertido en proyecto*, con
 el enlace a su cotización y su proyecto.
 
+## Cotización informativa
+
+Cuando el lead pide solo algunos productos (p. ej. 1,000 m de calibre 14 y 1,000 m de
+calibre 12), mándale una **cotización informativa**: un PDF con esos productos, su
+vigencia y los términos y condiciones de su tipo de cotización. Se calcula y se guarda
+igual que una [lista de precios](#listas-de-precios). No lleva folio, no crea un proyecto
+y no cuenta en Pronóstico.
+
+1. En la página del lead, en **Cotización informativa**, elige la **Familia (tipo de
+   cotización)** y haz clic en **Crear cotización informativa**.
+2. En **Agregar productos**, haz clic en cada producto que pidió. Para encontrar uno,
+   escribe en el buscador y haz clic en **Buscar**.
+3. Escribe la cantidad de cada producto. Para quitar uno, haz clic en **Quitar**.
+4. Elige el **Margen**: uno de los predeterminados de la familia u **Otro margen**.
+5. Si los términos de ese tipo llevan tiempo de entrega, escríbelo.
+6. Haz clic en **Recalcular** para ver los precios y luego en **Generar PDF**.
+
+Queda en el historial del lead y en su sección **Cotización informativa**, de donde
+descargas el PDF.
+
 ## Listas de precios
 
 Una **lista de precios** es un PDF con todos los productos de una familia, con su precio

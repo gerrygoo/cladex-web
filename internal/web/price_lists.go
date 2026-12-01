@@ -22,6 +22,9 @@ import (
 // run on a draft that exists only in memory, and the PDF is the quote's layout with a
 // price-list header. The generated PDF is kept as it is, so its prices hold for its
 // vigencia.
+//
+// A cotización informativa (doc=informativa) is the same for a lead, with only the
+// products picked one by one. The picks live in the form ("producto", in order).
 type PriceLists struct {
 	q     *Quotes
 	store *store.Store
@@ -56,9 +59,87 @@ func (h *PriceLists) List(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, err)
 		return
 	}
-	lists, pager := paginate(r, lists)
+	lists, pager := paginate(r, priceListsOfKind(lists, store.PriceListFull))
 	user, _ := UserFromContext(ctx)
 	views.PriceListsPage(lists, priceListTypes(types), views.ListView{Base: "/listas-de-precios", Pager: pager}, navUserView(user)).Render(ctx, w)
+}
+
+// priceListsOfKind keeps the lists of one kind.
+func priceListsOfKind(lists []store.PriceList, kind string) []store.PriceList {
+	var out []store.PriceList
+	for _, pl := range lists {
+		if pl.Kind == kind {
+			out = append(out, pl)
+		}
+	}
+	return out
+}
+
+// pickedProducts are the products of a cotización informativa, in the order picked: the
+// form's, without the one being removed and with the one being added. Each is there once,
+// since its quantity goes by its id. added is the one just added, 0 for none.
+func pickedProducts(form url.Values, products []store.Product) (picked []store.Product, added int64) {
+	byID := map[string]store.Product{}
+	for _, p := range products {
+		byID[strconv.FormatInt(p.ID, 10)] = p
+	}
+	take := func(id string) bool {
+		p, ok := byID[id]
+		if ok {
+			picked = append(picked, p)
+			delete(byID, id)
+		}
+		return ok
+	}
+	for _, id := range form["producto"] {
+		if id != form.Get("quitar") {
+			take(id)
+		}
+	}
+	if id := form.Get("add_product_id"); take(id) {
+		added = picked[len(picked)-1].ID
+	}
+	return picked, added
+}
+
+// informativePicker is one page of the familia's products that can still be added,
+// matching the search: found, without those picked.
+func informativePicker(form url.Values, found, picked []store.Product) views.ProductPicker {
+	have := map[int64]bool{}
+	for _, p := range picked {
+		have[p.ID] = true
+	}
+	var left []store.Product
+	for _, p := range found {
+		if !have[p.ID] {
+			left = append(left, p)
+		}
+	}
+	picker := views.ProductPicker{Query: strings.TrimSpace(form.Get("q")), Page: 1, Total: len(left)}
+	picker.TotalPages = max(1, (len(left)+productPageSize-1)/productPageSize)
+	// A button picks the page; otherwise the form carries the one shown, so adding
+	// several products in a row stays on it.
+	page := form.Get("pagina")
+	if page == "" && picker.Query == strings.TrimSpace(form.Get("q_mostrada")) {
+		page = form.Get("pagina_mostrada")
+	}
+	if n, err := strconv.Atoi(page); err == nil {
+		picker.Page = min(max(n, 1), picker.TotalPages)
+	}
+	start := (picker.Page - 1) * productPageSize
+	picker.Products = left[start:min(start+productPageSize, len(left))]
+	return picker
+}
+
+// ofFamily keeps the products of a familia.
+func ofFamily(products []store.Product, family string) []store.Product {
+	var out []store.Product
+	for _, p := range products {
+		if p.FamilyName == family {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // draftOf is the in-memory draft quote of type t a price list is priced as.
@@ -120,6 +201,11 @@ func (h *PriceLists) build(w http.ResponseWriter, r *http.Request) *priceListSta
 		st.view.Lead = lead
 		st.view.Recipient = lead.Label()
 	}
+	st.view.Informative = r.FormValue("doc") == store.PriceListInformative
+	if st.view.Informative && st.view.Lead == nil {
+		http.NotFound(w, r) // it's only made for a lead
+		return nil
+	}
 	if form != nil {
 		st.view.Recipient = strings.TrimSpace(form.Get("para"))
 		st.quote.DeliveryTime = strings.TrimSpace(form.Get("delivery_time"))
@@ -145,13 +231,24 @@ func (h *PriceLists) build(w http.ResponseWriter, r *http.Request) *priceListSta
 		serverError(w, r, err)
 		return nil
 	}
+	products = ofFamily(products, qt.FamilyName)
+	var added int64
+	if st.view.Informative {
+		found := products
+		if query := strings.TrimSpace(form.Get("q")); query != "" {
+			if found, err = h.store.ListProducts(ctx, query, "awg", "asc", nil); err != nil {
+				serverError(w, r, err)
+				return nil
+			}
+			found = ofFamily(found, qt.FamilyName)
+		}
+		products, added = pickedProducts(form, products)
+		st.view.Picker = informativePicker(form, found, products)
+	}
 	var inputs []quoteLineInput
 	for _, p := range products {
-		if p.FamilyName != qt.FamilyName {
-			continue
-		}
 		qty := "1"
-		if form != nil {
+		if form != nil && p.ID != added {
 			qty = strings.TrimSpace(form.Get("qty_" + strconv.FormatInt(p.ID, 10)))
 		}
 		row := views.PriceListRow{ProductID: p.ID, Label: p.SKU + " — " + p.Description, Qty: qty, UnitCode: p.UnitCode}
@@ -229,13 +326,13 @@ func (h *PriceLists) Build(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case !st.margin.usable():
-		h.render(w, r, st, "Elige un margen para la lista.", http.StatusUnprocessableEntity)
+		h.render(w, r, st, "Elige un margen.", http.StatusUnprocessableEntity)
 		return
 	case st.invalid:
-		h.render(w, r, st, "Hay productos con error. Corrige su cantidad o ponla en 0 para quitarlos de la lista.", http.StatusUnprocessableEntity)
+		h.render(w, r, st, "Hay productos con error. Corrige su cantidad o ponla en 0 para quitarlos.", http.StatusUnprocessableEntity)
 		return
 	case len(st.lines) == 0:
-		h.render(w, r, st, "La lista no tiene productos: pon una cantidad en al menos uno.", http.StatusUnprocessableEntity)
+		h.render(w, r, st, noProducts(st.view.Informative), http.StatusUnprocessableEntity)
 		return
 	case st.view.AsksDeliveryTime && st.quote.DeliveryTime == "":
 		h.render(w, r, st, "Escribe el tiempo de entrega: los términos y condiciones de este tipo lo llevan.", http.StatusUnprocessableEntity)
@@ -247,6 +344,7 @@ func (h *PriceLists) Build(w http.ResponseWriter, r *http.Request) {
 	qt := st.view.Type
 	doc := draftQuoteDocument(*st.quote, st.lines, st.view.Totals)
 	doc.PriceList = true
+	doc.Informative = st.view.Informative
 	doc.Folio = priceListTitle(qt)
 	doc.CustomerName = st.view.Recipient
 	if doc.CustomerName == "" {
@@ -271,19 +369,27 @@ func (h *PriceLists) Build(w http.ResponseWriter, r *http.Request) {
 	}
 
 	margin := *st.margin.value()
+	kind := store.PriceListFull
+	if st.view.Informative {
+		kind = store.PriceListInformative
+	}
 	pl := store.NewPriceList{
-		QuoteTypeID: qt.ID, FamilyName: qt.FamilyName, Recipient: st.view.Recipient, UserID: user.ID,
+		Kind: kind, QuoteTypeID: qt.ID, FamilyName: qt.FamilyName, Recipient: st.view.Recipient, UserID: user.ID,
 		MarginName: st.margin.name(), MarginMicros: margin, ValidUntil: st.view.ValidUntil,
 		Lines: len(st.lines), PDF: data,
 	}
 	if st.view.Lead != nil {
 		pl.LeadID = &st.view.Lead.ID
-		pl.Note = fmt.Sprintf("Lista de precios %s: margen %s, %d productos, vigente hasta el %s.",
-			priceListTitle(qt), views.MarginLabel(pl.MarginName, margin), pl.Lines, formatFechaDate(pl.ValidUntil))
+		pl.Note = fmt.Sprintf("%s %s: margen %s, %d productos, vigente hasta el %s.",
+			views.PriceListKindLabel(kind), priceListTitle(qt), views.MarginLabel(pl.MarginName, margin), pl.Lines, formatFechaDate(pl.ValidUntil))
 	}
 	id, err := h.store.CreatePriceList(ctx, pl)
 	if err != nil {
 		serverError(w, r, err)
+		return
+	}
+	if st.view.Informative {
+		http.Redirect(w, r, fmt.Sprintf("/leads/%d?informativa=%d#informativas", st.view.Lead.ID, id), http.StatusSeeOther)
 		return
 	}
 	if st.view.Lead != nil {
@@ -291,6 +397,13 @@ func (h *PriceLists) Build(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/listas-de-precios?generada=%d", id), http.StatusSeeOther)
+}
+
+func noProducts(informative bool) string {
+	if informative {
+		return "La cotización no tiene productos: agrega al menos uno, con su cantidad."
+	}
+	return "La lista no tiene productos: pon una cantidad en al menos uno."
 }
 
 // priceListTitle names a tipo's list: its name ("Cable CCA"), else its familia.

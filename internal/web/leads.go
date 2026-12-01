@@ -202,6 +202,8 @@ func (h *Leads) Page(w http.ResponseWriter, r *http.Request) {
 		success = "Seguimiento guardado."
 	case r.URL.Query().Get("cliente") == "1":
 		success = "Agregado como cliente. El lead sigue abierto; ciérralo cuando ya no necesite seguimiento."
+	case r.URL.Query().Get("informativa") != "":
+		success = "Cotización informativa generada; descárgala en Cotización informativa."
 	case r.URL.Query().Get("lista") != "":
 		success = "Lista de precios generada; descárgala en Listas de precios."
 	}
@@ -243,8 +245,9 @@ func (h *Leads) renderPage(w http.ResponseWriter, r *http.Request, l store.Lead,
 	w.WriteHeader(status)
 	views.LeadPage(views.LeadPageData{
 		Lead: l, Comments: comments, Similar: similar, Customers: customers, Users: users,
-		ListTypes: priceListTypes(types), PriceLists: lists,
-		Form: form, Errors: errs, Today: today(r), Success: success, Error: errMsg,
+		ListTypes: priceListTypes(types), PriceLists: priceListsOfKind(lists, store.PriceListFull),
+		Informatives: priceListsOfKind(lists, store.PriceListInformative),
+		Form:         form, Errors: errs, Today: today(r), Success: success, Error: errMsg,
 	}, navUserView(user)).Render(ctx, w)
 }
 

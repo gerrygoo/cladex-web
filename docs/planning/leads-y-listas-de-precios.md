@@ -1,6 +1,6 @@
 # Leads y listas de precios
 
-**Draft 2026-11-18; Gerry decided margins go on the tipo de cotización, next to its terms. Emilio answered the questions on #82 the same day (§3); L4 is dropped. L1 built 2026-11-18 (migration 0047); L2 built 2026-11-18 (0048); L3 built 2026-11-18 (0049).** Driven by
+**Draft 2026-11-18; Gerry decided margins go on the tipo de cotización, next to its terms. Emilio answered the questions on #82 the same day (§3); L4 is dropped. L1 built 2026-11-18 (migration 0047); L2 built 2026-11-18 (0048); L3 built 2026-11-18 (0049). Emilio's second round (§5) built 2026-11-30 (0054, 0055).** Driven by
 [#82](https://github.com/gerrygoo/cladex-web/issues/82): Emilio wants to give prices to
 people who aren't a real proyecto yet, without creating proyectos that pollute Pronóstico
 (today: `QA0046 · Cotizaciones informativas de producto`, later marked Perdido), and still
@@ -146,3 +146,22 @@ to the responsible vendedor. 6) yes, a new contact linked to the existing custom
    with the familia's name where that reads better. Every tipo with catalog products gets its own; QL has none.
 2. Order L1 → L2 → L3; L4 dropped after Emilio's answer 4.
 3. The §3 questions went to Emilio on #82 on 2026-11-18 and he answered the same day.
+
+## 5. Second round (2026-11-30)
+
+Emilio tried Leads and asked for changes on #82 (2026-11-19). Gerry approved the split
+below on 2026-11-30. It replaces **Convertir en proyecto** (L2) and brings back, in a
+smaller form, the reference quote dropped as L4.
+
+1. **Lead page order**, and "márgenes predeterminados de la familia" instead of a fixed
+   four.
+2. **Agregar como cliente** (0054) replaces the conversion. It creates the customer
+   (showing first the ones it may duplicate) or adds the person to the existing one in
+   `customer_contacts`; the main contact stays on `customers`. The lead stays open, with
+   its avisos, until **Cerrar lead**. *Cerrado* is stored as `convertido` with no
+   `quote_id`: a fourth value in the status CHECK would need an exclusive rebuild of
+   `leads`. Leads converted before keep their status and links. Not done: editing or
+   removing a customer's other contacts.
+3. **Cotización informativa** (0055): a `price_lists` row of `kind = 'informativa'`, for a
+   lead only, with the products picked one by one. Same pricing, vigencia, terms and kept
+   PDF as a list; no folio, quote or proyecto.
