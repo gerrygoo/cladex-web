@@ -23,14 +23,15 @@ func NewLeads(s *store.Store) *Leads {
 	return &Leads{store: s}
 }
 
-// List renders /leads. ?estado= abierto (the default), perdido, convertido or todos;
+// List renders /leads. ?estado= abierto (the default), perdido, cerrado,
+// convertido (into a proyecto, before #82's second round) or todos;
 // ?mios=1 keeps only the viewer's own.
 func (h *Leads) List(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user, _ := UserFromContext(ctx)
 	f := views.LeadFilter{Status: store.LeadAbierto, Mine: r.URL.Query().Get("mios") == "1"}
 	switch st := r.URL.Query().Get("estado"); st {
-	case store.LeadPerdido, store.LeadConvertido:
+	case store.LeadPerdido, store.LeadCerrado, store.LeadConvertido:
 		f.Status = st
 	case "todos":
 		f.Status = ""
@@ -199,6 +200,8 @@ func (h *Leads) Page(w http.ResponseWriter, r *http.Request) {
 		success = "Lead guardado."
 	case r.URL.Query().Get("seguimiento") == "1":
 		success = "Seguimiento guardado."
+	case r.URL.Query().Get("cliente") == "1":
+		success = "Agregado como cliente. El lead sigue abierto; ciérralo cuando ya no necesite seguimiento."
 	case r.URL.Query().Get("lista") != "":
 		success = "Lista de precios generada; descárgala en Listas de precios."
 	}
@@ -206,6 +209,15 @@ func (h *Leads) Page(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Leads) render(w http.ResponseWriter, r *http.Request, l store.Lead, form views.LeadFormValues, errs map[string]string, success, errMsg string, status int) {
+	h.renderPage(w, r, l, form, errs, nil, success, errMsg, status)
+}
+
+// renderSimilar renders the lead's page with the customers it may duplicate.
+func (h *Leads) renderSimilar(w http.ResponseWriter, r *http.Request, l store.Lead, similar []store.Customer) {
+	h.renderPage(w, r, l, leadFormValues(l), nil, similar, "", "", http.StatusUnprocessableEntity)
+}
+
+func (h *Leads) renderPage(w http.ResponseWriter, r *http.Request, l store.Lead, form views.LeadFormValues, errs map[string]string, similar []store.Customer, success, errMsg string, status int) {
 	ctx := r.Context()
 	comments, err := h.store.ListLeadComments(ctx, l.ID)
 	if err != nil {
@@ -230,7 +242,7 @@ func (h *Leads) render(w http.ResponseWriter, r *http.Request, l store.Lead, for
 	user, _ := UserFromContext(ctx)
 	w.WriteHeader(status)
 	views.LeadPage(views.LeadPageData{
-		Lead: l, Comments: comments, Types: types, Customers: customers, Users: users,
+		Lead: l, Comments: comments, Similar: similar, Customers: customers, Users: users,
 		ListTypes: priceListTypes(types), PriceLists: lists,
 		Form: form, Errors: errs, Today: today(r), Success: success, Error: errMsg,
 	}, navUserView(user)).Render(ctx, w)
@@ -330,33 +342,59 @@ func (h *Leads) Reabrir(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.store.ReopenLead(r.Context(), l.ID, userID(r)); err != nil {
-		h.stateError(w, r, *l, err, "Solo un lead perdido se puede reabrir.")
+		h.stateError(w, r, *l, err, "Solo un lead perdido o cerrado se puede reabrir.")
 		return
 	}
 	http.Redirect(w, r, "/leads/"+strconv.FormatInt(l.ID, 10), http.StatusSeeOther)
 }
 
-// Convertir handles POST /leads/{id}/convertir: creates the draft quote of the chosen
-// type (and the customer, if the lead had none) and opens it.
-func (h *Leads) Convertir(w http.ResponseWriter, r *http.Request) {
+// Cliente handles POST /leads/{id}/cliente ("Agregar como cliente"): the lead's person
+// becomes a contact of its customer, or of the one posted as customer_id, or a new
+// customer. Before creating one it shows those it may duplicate, as Nuevo cliente does
+// (store.SimilarCustomers), unless the form says confirmar=1.
+func (h *Leads) Cliente(w http.ResponseWriter, r *http.Request) {
 	l := h.loadLead(w, r)
 	if l == nil {
 		return
 	}
-	typeID, _ := strconv.ParseInt(r.FormValue("tipo"), 10, 64)
-	qt, err := h.store.QuoteTypeByID(r.Context(), typeID)
+	ctx := r.Context()
+	customerID, _ := strconv.ParseInt(r.FormValue("customer_id"), 10, 64)
+	if l.Open() && l.CustomerID == nil && customerID == 0 && r.FormValue("confirmar") != "1" {
+		name := l.Company
+		if name == "" {
+			name = l.ContactName
+		}
+		similar, err := h.store.SimilarCustomers(ctx, name, "")
+		if err != nil {
+			serverError(w, r, err)
+			return
+		}
+		if len(similar) > 0 {
+			h.renderSimilar(w, r, *l, similar)
+			return
+		}
+	}
+	_, err := h.store.AddLeadCustomer(ctx, l.ID, userID(r), customerID)
+	if errors.Is(err, store.ErrLeadCustomer) {
+		h.render(w, r, *l, leadFormValues(*l), nil, "", "Ese cliente ya no existe. Elige otro en Editar datos del lead.", http.StatusUnprocessableEntity)
+		return
+	}
 	if err != nil {
-		serverError(w, r, err)
+		h.stateError(w, r, *l, err, "Este lead ya no está abierto o ya se agregó como cliente.")
 		return
 	}
-	if qt == nil {
-		h.render(w, r, *l, leadFormValues(*l), nil, "", "Elige un tipo de cotización de la lista.", http.StatusUnprocessableEntity)
+	http.Redirect(w, r, "/leads/"+strconv.FormatInt(l.ID, 10)+"?cliente=1", http.StatusSeeOther)
+}
+
+// Cerrar handles POST /leads/{id}/cerrar: a lead that is already a customer.
+func (h *Leads) Cerrar(w http.ResponseWriter, r *http.Request) {
+	l := h.loadLead(w, r)
+	if l == nil {
 		return
 	}
-	q, err := h.store.ConvertLead(r.Context(), l.ID, userID(r), typeID)
-	if err != nil {
-		h.stateError(w, r, *l, err, "Este lead ya no está abierto.")
+	if err := h.store.CloseLead(r.Context(), l.ID, userID(r)); err != nil {
+		h.stateError(w, r, *l, err, "Solo se puede cerrar un lead abierto que ya se agregó como cliente.")
 		return
 	}
-	http.Redirect(w, r, "/cotizaciones/"+q.Folio, http.StatusSeeOther)
+	http.Redirect(w, r, "/leads/"+strconv.FormatInt(l.ID, 10), http.StatusSeeOther)
 }

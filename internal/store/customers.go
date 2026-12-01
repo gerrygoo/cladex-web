@@ -190,6 +190,39 @@ func (s *Store) SoftDeleteCustomer(ctx context.Context, id int64) error {
 	return nil
 }
 
+// CustomerContact is one of a customer's contacts besides its main one (#82): the person
+// of a lead added to it. LeadID is that lead.
+type CustomerContact struct {
+	ID     int64
+	Name   string
+	Phone  string
+	Email  string
+	LeadID *int64
+}
+
+// ListCustomerContacts returns the customer's other contacts, in the order added.
+func (s *Store) ListCustomerContacts(ctx context.Context, customerID int64) ([]CustomerContact, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, name, phone, email, lead_id FROM customer_contacts WHERE customer_id = ? ORDER BY id`, customerID)
+	if err != nil {
+		return nil, fmt.Errorf("store: contacts of customer %d: %w", customerID, err)
+	}
+	defer rows.Close()
+	var out []CustomerContact
+	for rows.Next() {
+		var c CustomerContact
+		var leadID sql.NullInt64
+		if err := rows.Scan(&c.ID, &c.Name, &c.Phone, &c.Email, &leadID); err != nil {
+			return nil, fmt.Errorf("store: contacts of customer %d: %w", customerID, err)
+		}
+		if leadID.Valid {
+			c.LeadID = &leadID.Int64
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 func nullIfEmpty(s string) any {
 	if strings.TrimSpace(s) == "" {
 		return nil

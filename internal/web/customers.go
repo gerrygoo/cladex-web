@@ -216,7 +216,7 @@ func (cs *Customers) NewPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user, _ := UserFromContext(ctx)
 	values := parseReturnTo(r).newValues(views.CustomerFormValues{})
-	views.CustomerForm("Nuevo cliente", "/clientes/nuevo", values, nil, nil, "", nil, navUserView(user)).Render(ctx, w)
+	views.CustomerForm("Nuevo cliente", "/clientes/nuevo", values, nil, nil, "", nil, nil, navUserView(user)).Render(ctx, w)
 }
 
 // Create handles POST /clientes/nuevo. Before creating, it looks for customers the new
@@ -275,7 +275,7 @@ func (cs *Customers) renderNewForm(w http.ResponseWriter, r *http.Request, form 
 		matches = append(matches, views.SimilarCustomer{Customer: c, UseHref: use})
 	}
 	w.WriteHeader(http.StatusUnprocessableEntity)
-	views.CustomerForm("Nuevo cliente", "/clientes/nuevo", rt.newValues(form.toValues()), fieldErrors, matches, "", nil, navUserView(user)).Render(ctx, w)
+	views.CustomerForm("Nuevo cliente", "/clientes/nuevo", rt.newValues(form.toValues()), fieldErrors, matches, "", nil, nil, navUserView(user)).Render(ctx, w)
 }
 
 // EditPage renders the edit form at GET /clientes/{id}.
@@ -304,11 +304,16 @@ func (cs *Customers) EditPage(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, err)
 		return
 	}
+	contacts, err := cs.store.ListCustomerContacts(ctx, id)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
 	user, _ := UserFromContext(ctx)
 	action := fmt.Sprintf("/clientes/%d", id)
 	values := customerToValues(*customer)
 	values.Factura = facturaParam(r)
-	views.CustomerForm("Editar cliente", action, values, nil, nil, successMsg, history, navUserView(user)).Render(ctx, w)
+	views.CustomerForm("Editar cliente", action, values, nil, nil, successMsg, history, contacts, navUserView(user)).Render(ctx, w)
 }
 
 // Update handles POST /clientes/{id}.
@@ -366,11 +371,16 @@ func (cs *Customers) renderFormError(w http.ResponseWriter, r *http.Request, id 
 		serverError(w, r, err)
 		return
 	}
+	contacts, err := cs.store.ListCustomerContacts(ctx, id)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
 	user, _ := UserFromContext(ctx)
 	w.WriteHeader(http.StatusUnprocessableEntity)
 	values := form.toValues()
 	values.Factura = facturaParam(r)
-	views.CustomerForm("Editar cliente", fmt.Sprintf("/clientes/%d", id), values, fieldErrors, nil, "", history, navUserView(user)).Render(ctx, w)
+	views.CustomerForm("Editar cliente", fmt.Sprintf("/clientes/%d", id), values, fieldErrors, nil, "", history, contacts, navUserView(user)).Render(ctx, w)
 }
 
 // customerFieldLabels names each audited customer column as the form labels it, in the

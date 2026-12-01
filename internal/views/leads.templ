@@ -15,6 +15,7 @@ func leadPath(id int64) string {
 var LeadStatusLabels = map[string]string{
 	store.LeadAbierto:    "Abierto",
 	store.LeadPerdido:    "Perdido",
+	store.LeadCerrado:    "Cerrado · ya es cliente",
 	store.LeadConvertido: "Convertido en proyecto",
 }
 
@@ -56,10 +57,10 @@ templ LeadsList(leads []store.Lead, f LeadFilter, today string, user *NavUser) {
 			<h1>Leads</h1>
 			@HelpLink(HelpLeads)
 		</div>
-		<p>Personas que piden precios sin que todavía haya un proyecto. No cuentan en Proyectos ni en Pronóstico; cuando piden algo concreto, se convierten en proyecto.</p>
+		<p>Personas que piden precios sin que todavía haya un proyecto. No cuentan en Proyectos ni en Pronóstico; cuando piden algo concreto, se agregan como cliente y se les hace una cotización.</p>
 		<p><a href="/leads/nuevo" class="button primary">Nuevo lead</a></p>
 		<nav aria-label="Filtrar leads">
-			for _, st := range []string{store.LeadAbierto, store.LeadPerdido, store.LeadConvertido, ""} {
+			for _, st := range []string{store.LeadAbierto, store.LeadPerdido, store.LeadCerrado, store.LeadConvertido, ""} {
 				if st == f.Status {
 					<strong>{ leadStatusFilterLabel(st) }</strong>
 				} else {
@@ -127,8 +128,10 @@ func leadStatusFilterLabel(st string) string {
 		return "Abiertos"
 	case store.LeadPerdido:
 		return "Perdidos"
+	case store.LeadCerrado:
+		return "Cerrados"
 	case store.LeadConvertido:
-		return "Convertidos"
+		return "Convertidos en proyecto"
 	}
 	return "Todos"
 }
@@ -217,7 +220,8 @@ templ LeadNew(v LeadFormValues, customers []store.Customer, users []store.User, 
 type LeadPageData struct {
 	Lead      store.Lead
 	Comments  []store.LeadComment
-	Types     []store.QuoteType
+	// Similar are the customers Agregar como cliente may duplicate, to choose from.
+	Similar []store.Customer
 	// ListTypes are the tipos a price list can be made of; PriceLists those sent.
 	ListTypes  []store.QuoteType
 	PriceLists []store.PriceList
@@ -322,7 +326,7 @@ templ LeadPage(d LeadPageData, user *NavUser) {
 						<button type="submit" class="danger">Marcar como perdido</button>
 					</form>
 				</details>
-			} else if l.Status == store.LeadPerdido {
+			} else if l.Status == store.LeadPerdido || l.Status == store.LeadCerrado {
 				<form method="post" action={ templ.URL(leadPath(l.ID) + "/reabrir") }>
 					<button type="submit">Reabrir lead</button>
 				</form>
@@ -352,21 +356,46 @@ templ LeadPage(d LeadPageData, user *NavUser) {
 				</form>
 			</details>
 		</section>
-		if l.Open() {
-			<section id="convertir">
-				<h2>Convertir en proyecto</h2>
-				<p>{ convertHint(l) }</p>
-				<form method="post" action={ templ.URL(leadPath(l.ID) + "/convertir") } class="stage-form">
-					<label>
-						Tipo de cotización
-						<select name="tipo" required>
-							for _, t := range d.Types {
-								<option value={ strconv.FormatInt(t.ID, 10) }>{ t.Prefix }{ tipoNameSuffix(t) }</option>
+		if l.CustomerAddedAt != "" && l.CustomerID != nil {
+			<section id="cliente">
+				<h2>Cliente</h2>
+				<p>
+					Ya está dado de alta en <a href={ templ.URL("/clientes/" + strconv.FormatInt(*l.CustomerID, 10)) }>{ l.CustomerName }</a>.
+					<a href={ templ.URL("/cotizaciones/nueva?cliente=" + strconv.FormatInt(*l.CustomerID, 10)) }>Nueva cotización para este cliente</a>
+				</p>
+				if l.Open() {
+					<form method="post" action={ templ.URL(leadPath(l.ID) + "/cerrar") }>
+						<p class="hint">Cuando ya no necesite seguimiento como lead, ciérralo: se detienen sus avisos y se puede reabrir.</p>
+						<button type="submit">Cerrar lead</button>
+					</form>
+				}
+			</section>
+		} else if l.Open() {
+			<section id="cliente">
+				<h2>Agregar como cliente</h2>
+				<p>{ leadCustomerHint(l) }</p>
+				if len(d.Similar) > 0 {
+					<div class="notice warning" id="posible-duplicado" role="alert" tabindex="-1">
+						<p><strong>Este cliente podría estar duplicado.</strong> Encontramos clientes parecidos ya dados de alta. Si es uno de ellos, se agrega a { l.ContactName } como su contacto:</p>
+						<ul>
+							for _, c := range d.Similar {
+								<li>
+									<form method="post" action={ templ.URL(leadPath(l.ID) + "/cliente") }>
+										{ similarText(c) + " " }
+										<button type="submit" name="customer_id" value={ strconv.FormatInt(c.ID, 10) }>Usar este cliente<span class="visually-hidden">{ " " + c.Name }</span></button>
+									</form>
+								</li>
 							}
-						</select>
-					</label>
-					<button type="submit" class="primary">Convertir en proyecto</button>
-				</form>
+						</ul>
+						<form method="post" action={ templ.URL(leadPath(l.ID) + "/cliente") }>
+							<button type="submit" name="confirmar" value="1" class="primary">Sí, darlo de alta de todos modos</button>
+						</form>
+					</div>
+				} else {
+					<form method="post" action={ templ.URL(leadPath(l.ID) + "/cliente") }>
+						<button type="submit" class="primary">Agregar como cliente</button>
+					</form>
+				}
 			</section>
 		}
 	}
@@ -379,11 +408,11 @@ func tipoNameSuffix(t store.QuoteType) string {
 	return " — " + t.Name
 }
 
-// convertHint says what Convertir en proyecto does for this lead.
-func convertHint(l store.Lead) string {
-	what := "se crea una cotización nueva para " + l.CustomerName
-	if l.CustomerID == nil {
-		what = "se crea el cliente con los datos de este lead y una cotización nueva para él"
+// leadCustomerHint says what Agregar como cliente does for this lead.
+func leadCustomerHint(l store.Lead) string {
+	what := "Se da de alta el cliente con los datos de este lead"
+	if l.CustomerID != nil {
+		what = "Se agrega a " + l.ContactName + " como un contacto más de " + l.CustomerName
 	}
-	return "Cuando pida algo concreto para un proyecto, conviértelo: " + what + ". El proyecto se abre al emitirla, como cualquier otro."
+	return what + ". El lead sigue abierto, con su seguimiento, y ya puedes hacerle una cotización normal desde Cotizaciones."
 }

@@ -3,8 +3,8 @@
 Un **lead** es una persona que pide precios sin que todavía haya un proyecto: alguien que
 quiere conocer los precios de una familia, o un contacto nuevo que todavía no pide nada
 concreto. Los leads tienen su propia lista y su propio seguimiento, y **no cuentan** en
-Proyectos, Pronóstico ni en el Dashboard. Cuando el lead pide algo concreto para un
-proyecto, lo [conviertes en proyecto](#convertir-un-lead-en-proyecto).
+Proyectos, Pronóstico ni en el Dashboard. Cuando el lead pide algo concreto, lo
+[agregas como cliente](#agregar-un-lead-como-cliente) y le haces una cotización normal.
 
 Todos ven todos los leads. Los avisos de seguimiento vencido le llegan solo al vendedor
 responsable.
@@ -14,7 +14,8 @@ responsable.
 1. En el menú **Leads**, elige **Ver leads**.
 2. La lista muestra primero los **Abiertos**, con el seguimiento más atrasado arriba. Una
    fecha vencida dice *toca darle seguimiento*; uno sin fecha dice *sin seguimiento*.
-3. Arriba de la tabla puedes ver los **Perdidos**, los **Convertidos** o **Todos**, y
+3. Arriba de la tabla puedes ver los **Perdidos**, los **Cerrados** (ya son
+   clientes), los **Convertidos en proyecto** o **Todos**, y
    **Ver solo los míos**.
 
 Haz clic en el nombre del contacto para abrir el lead.
@@ -53,18 +54,30 @@ los cambios y haz clic en **Guardar datos**. Un cambio de vendedor queda en el h
 
 Ya no recibe avisos. Si vuelve a interesarse, haz clic en **Reabrir lead**.
 
-## Convertir un lead en proyecto
+## Agregar un lead como cliente
 
-Cuando el lead pide productos y cantidades para un proyecto real:
+Cuando el lead pide algo concreto, dalo de alta como [cliente](clientes.md) sin volver a
+escribir sus datos. Al final de la página del lead, en **Agregar como cliente**, haz clic
+en **Agregar como cliente**:
 
-1. En la página del lead, en **Convertir en proyecto**, elige el **Tipo de cotización**.
-2. Haz clic en **Convertir en proyecto**.
+- Si el lead **no es de un cliente que ya existe**, se crea el cliente con su empresa (o
+  su nombre), contacto, teléfono y correo. Si hay clientes parecidos, primero te los
+  muestra: con **Usar este cliente** la persona se agrega como contacto de ese cliente, y
+  con **Sí, darlo de alta de todos modos** se crea uno nuevo.
+- Si **ya es de un cliente** (p. ej. otra persona de Sonepar), se agrega como un contacto
+  más. El contacto principal del cliente no cambia; los demás salen en la página del
+  cliente, en **Otros contactos**.
 
-Se crea una [cotización](cotizaciones.md) nueva, a nombre del vendedor responsable, y te
-lleva a ella. Si el lead no era de un cliente que ya existe, también se crea el
-[cliente](clientes.md) con su empresa (o su nombre) y sus datos de contacto. El
-[proyecto](proyectos.md) se abre al emitir la cotización, como cualquier otro; en él
-dice de qué lead viene. El lead queda como *Convertido en proyecto*, con su historial.
+Después, haz clic en **Nueva cotización para este cliente**, o créala desde
+[Cotizaciones](cotizaciones.md). El [proyecto](proyectos.md) se abre al emitirla, como
+cualquier otro.
+
+El lead **sigue abierto**, con su seguimiento y sus avisos. Cuando ya no lo necesite, haz
+clic en **Cerrar lead**: queda como *Cerrado · ya es cliente* y se detienen sus avisos.
+Con **Reabrir lead** vuelve a estar abierto.
+
+Los leads que antes se convirtieron en proyecto siguen como *Convertido en proyecto*, con
+el enlace a su cotización y su proyecto.
 
 ## Listas de precios
 

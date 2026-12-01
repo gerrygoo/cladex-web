@@ -48,6 +48,7 @@ var StagingTables = map[string]StagingRule{
 	"official_documents":       StagingCopy,
 
 	"customers":             StagingSynthetic,
+	"customer_contacts":     StagingSynthetic,
 	"suppliers":             StagingSynthetic,
 	"supplier_contacts":     StagingSynthetic,
 	"projects":              StagingSynthetic,

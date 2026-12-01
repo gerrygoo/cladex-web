@@ -167,7 +167,7 @@ func (c CustomerFieldChange) line() string {
 // customers it may duplicate (issue #29): a warning, not a block, with a way to use each
 // of them, to create the new one anyway (confirmar=1 resubmits the same values) or to go
 // back to editing. history, on an existing one, is its Historial, newest first.
-templ CustomerForm(title string, action string, values CustomerFormValues, fieldErrors map[string]string, similar []SimilarCustomer, successMsg string, history []CustomerHistoryEntry, user *NavUser) {
+templ CustomerForm(title string, action string, values CustomerFormValues, fieldErrors map[string]string, similar []SimilarCustomer, successMsg string, history []CustomerHistoryEntry, contacts []store.CustomerContact, user *NavUser) {
 	@Layout(title, user) {
 		<div class="page-title">
 			<h1>{ title }</h1>
@@ -272,6 +272,25 @@ templ CustomerForm(title string, action string, values CustomerFormValues, field
 			<button type="submit" class="primary">Guardar</button>
 			<a href={ templ.URL(cancelHref(values)) }>Cancelar</a>
 		</form>
+		if len(contacts) > 0 {
+			<h2 id="otros-contactos">Otros contactos</h2>
+			<ul aria-labelledby="otros-contactos">
+				for _, c := range contacts {
+					<li>
+						{ c.Name }
+						if c.Phone != "" {
+							{ " · " + c.Phone }
+						}
+						if c.Email != "" {
+							{ " · " }<a href={ templ.URL("mailto:" + c.Email) }>{ c.Email }</a>
+						}
+						if c.LeadID != nil {
+							{ " · " }<a href={ templ.URL(leadPath(*c.LeadID)) }>Ver su lead<span class="visually-hidden">{ " (" + c.Name + ")" }</span></a>
+						}
+					</li>
+				}
+			</ul>
+		}
 		if len(history) > 0 {
 			@customerHistory(history)
 		}

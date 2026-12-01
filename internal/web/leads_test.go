@@ -7,10 +7,12 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/gerrygoo/cladex-web/internal/store"
 )
 
-// A vendedor adds a lead, sees everyone's, follows it up, and converts it into a quote;
-// the proyecto it becomes links back to it (#82, slice L2).
+// A vendedor adds a lead, sees everyone's, follows it up, adds it as a customer
+// (choosing between a similar one and a new one), and closes it (#82).
 func TestLeadsFlow(t *testing.T) {
 	a := newTestAuth(t)
 	h := NewLeads(a.store)
@@ -46,14 +48,14 @@ func TestLeadsFlow(t *testing.T) {
 		t.Error("Ver solo los míos lists Rodolfo's lead")
 	}
 	rec = doForm(t, a, vendedorID, h.Page, "GET", "/leads/"+id, idPath, nil, false)
-	if body := rec.Body.String(); rec.Code != http.StatusOK || !strings.Contains(body, "Pidió precios de CCA.") || !strings.Contains(body, "Convertir en proyecto") {
+	if body := rec.Body.String(); rec.Code != http.StatusOK || !strings.Contains(body, "Pidió precios de CCA.") || !strings.Contains(body, "Agregar como cliente") || strings.Contains(body, "Convertir en proyecto") {
 		t.Fatalf("Page = %d", rec.Code)
 	}
 
 	// Emilio's order (#82): what's sent to the lead, then seguimiento, its data, and last
 	// what it becomes.
 	last := 0
-	for _, section := range []string{`<dl class="quote-info">`, `id="listas"`, `id="historial"`, `id="datos"`, `id="convertir"`} {
+	for _, section := range []string{`<dl class="quote-info">`, `id="listas"`, `id="historial"`, `id="datos"`, `id="cliente"`} {
 		at := strings.Index(rec.Body.String(), section)
 		if at <= last {
 			t.Errorf("lead page: %s is missing or out of order", section)
@@ -74,17 +76,83 @@ func TestLeadsFlow(t *testing.T) {
 		t.Errorf("Perdido without a reason = %d", rec.Code)
 	}
 
-	qaID, _ := a.store.QuoteTypeIDByPrefix(ctx, "QA")
-	rec = doForm(t, a, vendedorID, h.Convertir, "POST", "/leads/"+id+"/convertir", idPath, url.Values{"tipo": {strconv.FormatInt(qaID, 10)}}, false)
-	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/cotizaciones/QA") {
-		t.Fatalf("Convertir = %d → %q", rec.Code, rec.Header().Get("Location"))
+	post := func(h http.HandlerFunc, action string, form url.Values) (int, string) {
+		t.Helper()
+		rec := doForm(t, a, vendedorID, h, "POST", "/leads/"+id+"/"+action, idPath, form, false)
+		return rec.Code, rec.Body.String()
 	}
-	rec = doForm(t, a, vendedorID, h.Convertir, "POST", "/leads/"+id+"/convertir", idPath, url.Values{"tipo": {strconv.FormatInt(qaID, 10)}}, false)
-	if rec.Code != http.StatusConflict {
-		t.Errorf("converting twice = %d, want 409", rec.Code)
+	if code, _ := post(h.Cerrar, "cerrar", nil); code != http.StatusConflict {
+		t.Errorf("closing a lead that isn't a customer = %d, want 409", code)
 	}
-	rec = doForm(t, a, vendedorID, h.Page, "GET", "/leads/"+id, idPath, nil, false)
-	if body := rec.Body.String(); !strings.Contains(body, "Convertido en proyecto") || !strings.Contains(body, "el proyecto se abre al emitirla") {
-		t.Errorf("converted lead page doesn't say so")
+
+	// A customer like it already exists: nothing is created until the user chooses.
+	similarID, err := a.store.CreateCustomer(ctx, store.Customer{Name: "ELECTRICA NORTE S.A. de C.V.", ContactName: "Carlos"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, body := post(h.Cliente, "cliente", nil)
+	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "Este cliente podría estar duplicado.") ||
+		!strings.Contains(body, "Usar este cliente") || !strings.Contains(body, "Sí, darlo de alta de todos modos") {
+		t.Fatalf("Cliente with a similar one = %d:\n%s", code, body)
+	}
+	if all, _ := a.store.ListCustomers(ctx, "", "name", "asc", nil); len(all) != 1 {
+		t.Errorf("%d customers before choosing, want 1", len(all))
+	}
+	if code, body := post(h.Cliente, "cliente", url.Values{"customer_id": {"9999"}}); code != http.StatusUnprocessableEntity {
+		t.Errorf("Cliente with an unknown customer = %d:\n%s", code, body)
+	}
+	if code, body := post(h.Cliente, "cliente", url.Values{"customer_id": {strconv.FormatInt(similarID, 10)}}); code != http.StatusSeeOther {
+		t.Fatalf("Usar este cliente = %d:\n%s", code, body)
+	}
+	if code, _ := post(h.Cliente, "cliente", url.Values{"confirmar": {"1"}}); code != http.StatusConflict {
+		t.Errorf("adding it twice = %d, want 409", code)
+	}
+	cid := strconv.FormatInt(similarID, 10)
+	body = doForm(t, a, vendedorID, NewCustomers(a.store).EditPage, "GET", "/clientes/"+cid, map[string]string{"id": cid}, nil, false).Body.String()
+	for _, want := range []string{"Otros contactos", "Juan Pérez", "55 1234 5678", `name="contact_name" value="Carlos"`, `href="/leads/` + id + `"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("customer page missing %q", want)
+		}
+	}
+
+	// It stays open until it's closed, and can be reopened.
+	body = doForm(t, a, vendedorID, h.Page, "GET", "/leads/"+id, idPath, nil, false).Body.String()
+	for _, want := range []string{"<dd>Abierto</dd>", "Guardar seguimiento", "Cerrar lead", "/cotizaciones/nueva?cliente=" + cid} {
+		if !strings.Contains(body, want) {
+			t.Errorf("lead added as a customer: page missing %q", want)
+		}
+	}
+	if code, body := post(h.Cerrar, "cerrar", nil); code != http.StatusSeeOther {
+		t.Fatalf("Cerrar = %d:\n%s", code, body)
+	}
+	body = doForm(t, a, vendedorID, h.Page, "GET", "/leads/"+id, idPath, nil, false).Body.String()
+	if !strings.Contains(body, "Cerrado · ya es cliente") || !strings.Contains(body, "Reabrir lead") || strings.Contains(body, "Guardar seguimiento") {
+		t.Errorf("closed lead's page:\n%s", body)
+	}
+	if body := doForm(t, a, vendedorID, h.List, "GET", "/leads?estado=cerrado", nil, nil, false).Body.String(); !strings.Contains(body, "Juan Pérez") {
+		t.Error("Cerrados doesn't list it")
+	}
+	if code, _ := post(h.Reabrir, "reabrir", nil); code != http.StatusSeeOther {
+		t.Errorf("Reabrir a closed lead = %d", code)
+	}
+}
+
+// Without a similar customer, Agregar como cliente creates it right away.
+func TestLeadNewCustomer(t *testing.T) {
+	a := newTestAuth(t)
+	h := NewLeads(a.store)
+	ctx := context.Background()
+	userID := createTestUser(t, a, "vendedor1", "vendedor", "hunter2")
+	leadID, err := a.store.CreateLead(ctx, store.LeadInput{ContactName: "Eva Ríos", Email: "eva@x.mx", UserID: userID}, "", userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := strconv.FormatInt(leadID, 10)
+	rec := doForm(t, a, userID, h.Cliente, "POST", "/leads/"+id+"/cliente", map[string]string{"id": id}, nil, false)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/leads/"+id+"?cliente=1" {
+		t.Fatalf("Cliente = %d → %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if all, _ := a.store.ListCustomers(ctx, "", "name", "asc", nil); len(all) != 1 || all[0].Name != "Eva Ríos" || all[0].Email != "eva@x.mx" {
+		t.Errorf("customers = %+v", all)
 	}
 }

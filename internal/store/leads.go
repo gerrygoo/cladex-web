@@ -12,14 +12,26 @@ import (
 
 // Lead statuses (migrations/0048_leads.sql).
 const (
-	LeadAbierto    = "abierto"
-	LeadPerdido    = "perdido"
+	LeadAbierto = "abierto"
+	LeadPerdido = "perdido"
+	// LeadConvertido is a lead converted into a proyecto, which leads no longer are
+	// (#82): only those from before have it.
 	LeadConvertido = "convertido"
+	// LeadCerrado is a lead closed after being added as a customer (see leadStatus).
+	LeadCerrado = "cerrado"
 )
 
+// leadStatus is a lead's status in SQL. A closed lead is stored as 'convertido' without
+// a quote, which a lead converted into a proyecto always has (migration 0054).
+const leadStatus = `CASE WHEN l.status = 'convertido' AND l.quote_id IS NULL THEN 'cerrado' ELSE l.status END`
+
 // ErrLeadState is returned for a change a lead can't take in its status: following up,
-// losing or converting a lead that is no longer abierto.
-var ErrLeadState = errors.New("store: lead is not open")
+// losing or closing a lead that is no longer abierto, adding it as a customer twice, or
+// closing it before it's one.
+var ErrLeadState = errors.New("store: lead can't take this change")
+
+// ErrLeadCustomer is returned when the customer a lead is to be added to doesn't exist.
+var ErrLeadCustomer = errors.New("store: no such customer for the lead")
 
 // LeadInput is a lead's own data, as the new and edit forms post it.
 type LeadInput struct {
@@ -77,6 +89,8 @@ type Lead struct {
 	LostReason   string
 	QuoteID      *int64
 	QuoteFolio   string
+	// CustomerAddedAt is when its person was added to the customer, "" if not yet.
+	CustomerAddedAt string
 	// ProjectFolio is the proyecto the converted lead's quote became, once issued.
 	ProjectFolio string
 	CreatedAt    string
@@ -112,8 +126,8 @@ func (l Lead) FollowUpDue(today string) bool {
 
 const leadSelect = `
 	SELECT l.id, l.contact_name, l.customer_id, COALESCE(c.name, ''), l.company, l.phone,
-		l.email, l.user_id, u.name, COALESCE(l.next_followup_date, ''), l.status,
-		COALESCE(l.lost_reason, ''), l.quote_id, COALESCE(q.folio, ''),
+		l.email, l.user_id, u.name, COALESCE(l.next_followup_date, ''), ` + leadStatus + `,
+		COALESCE(l.lost_reason, ''), l.quote_id, COALESCE(q.folio, ''), COALESCE(l.customer_added_at, ''),
 		COALESCE((SELECT p.folio FROM projects p WHERE p.id = q.project_id), ''),
 		l.created_at, COALESCE(l.closed_at, ''),
 		COALESCE((SELECT lc.created_at FROM lead_comments lc WHERE lc.lead_id = l.id ORDER BY lc.created_at DESC, lc.id DESC LIMIT 1), ''),
@@ -129,7 +143,7 @@ func scanLead(row interface{ Scan(...any) error }) (*Lead, error) {
 	var customerID, quoteID sql.NullInt64
 	if err := row.Scan(&l.ID, &l.ContactName, &customerID, &l.CustomerName, &l.Company, &l.Phone,
 		&l.Email, &l.UserID, &l.UserName, &l.NextFollowUp, &l.Status,
-		&l.LostReason, &quoteID, &l.QuoteFolio, &l.ProjectFolio,
+		&l.LostReason, &quoteID, &l.QuoteFolio, &l.CustomerAddedAt, &l.ProjectFolio,
 		&l.CreatedAt, &l.ClosedAt, &l.LastAt, &l.LastBody, &l.LastUserName); err != nil {
 		return nil, err
 	}
@@ -175,7 +189,7 @@ func (s *Store) LeadByID(ctx context.Context, id int64) (*Lead, error) {
 // for anyone's): open ones by seguimiento day, the soonest (most overdue) first and those
 // without one last; closed ones newest first.
 func (s *Store) ListLeads(ctx context.Context, status string, userID int64) ([]Lead, error) {
-	return s.queryLeads(ctx, `(? = '' OR l.status = ?) AND (? = 0 OR l.user_id = ?)
+	return s.queryLeads(ctx, `(? = '' OR `+leadStatus+` = ?) AND (? = 0 OR l.user_id = ?)
 		ORDER BY l.status != 'abierto', l.status = 'abierto' AND l.next_followup_date IS NULL,
 			CASE WHEN l.status = 'abierto' THEN l.next_followup_date END,
 			COALESCE(l.closed_at, l.created_at) DESC, l.id DESC`,
@@ -269,7 +283,7 @@ func companyOf(in LeadInput) string {
 
 // UpdateLead saves a lead's own data. Its seguimiento day changes through FollowUpLead,
 // so the history says so; in.NextFollowUp is ignored here. A change of vendedor is
-// written to the history.
+// written to the history. Moved to another customer, it can be added to that one.
 func (s *Store) UpdateLead(ctx context.Context, id int64, in LeadInput, userID int64) error {
 	return s.inTx(ctx, "update lead", func(tx *sql.Tx) error {
 		var oldUser int64
@@ -279,9 +293,10 @@ func (s *Store) UpdateLead(ctx context.Context, id int64, in LeadInput, userID i
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
-			UPDATE leads SET contact_name = ?, customer_id = ?, company = ?, phone = ?, email = ?, user_id = ?
+			UPDATE leads SET contact_name = ?, customer_id = ?, company = ?, phone = ?, email = ?, user_id = ?,
+				customer_added_at = CASE WHEN customer_id IS ? THEN customer_added_at END
 			WHERE id = ?`,
-			strings.TrimSpace(in.ContactName), in.CustomerID, companyOf(in), in.Phone, in.Email, in.UserID, id); err != nil {
+			strings.TrimSpace(in.ContactName), in.CustomerID, companyOf(in), in.Phone, in.Email, in.UserID, in.CustomerID, id); err != nil {
 			return err
 		}
 		if in.UserID != oldUser {
@@ -300,9 +315,10 @@ func openLead(ctx context.Context, tx *sql.Tx, id int64) (Lead, error) {
 	var l Lead
 	var customerID sql.NullInt64
 	err := tx.QueryRowContext(ctx, `
-		SELECT contact_name, customer_id, company, phone, email, user_id, COALESCE(next_followup_date, '')
+		SELECT contact_name, customer_id, company, phone, email, user_id, COALESCE(next_followup_date, ''),
+			COALESCE(customer_added_at, '')
 		FROM leads WHERE id = ? AND status = 'abierto'`, id).Scan(
-		&l.ContactName, &customerID, &l.Company, &l.Phone, &l.Email, &l.UserID, &l.NextFollowUp)
+		&l.ContactName, &customerID, &l.Company, &l.Phone, &l.Email, &l.UserID, &l.NextFollowUp, &l.CustomerAddedAt)
 	if err == sql.ErrNoRows {
 		return l, ErrLeadState
 	}
@@ -365,12 +381,12 @@ func (s *Store) LoseLead(ctx context.Context, id, userID int64, reason string) e
 	})
 }
 
-// ReopenLead makes a perdido lead abierto again.
+// ReopenLead makes a perdido or cerrado lead abierto again.
 func (s *Store) ReopenLead(ctx context.Context, id, userID int64) error {
 	return s.inTx(ctx, "reopen lead", func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `
 			UPDATE leads SET status = 'abierto', lost_reason = NULL, closed_at = NULL
-			WHERE id = ? AND status = 'perdido'`, id)
+			WHERE id = ? AND (status = 'perdido' OR status = 'convertido' AND quote_id IS NULL)`, id)
 		if err != nil {
 			return err
 		}
@@ -381,49 +397,91 @@ func (s *Store) ReopenLead(ctx context.Context, id, userID int64) error {
 	})
 }
 
-// ConvertLead turns an open lead into the start of a proyecto: its customer (created
-// from the lead's company and contact when it has none) gets a new draft quote of type
-// typeID, owned by the lead's vendedor, and the lead is closed as convertido pointing at
-// it. The proyecto itself opens when that quote is issued, as any other.
-func (s *Store) ConvertLead(ctx context.Context, id, userID, typeID int64) (*Quote, error) {
-	l, err := s.LeadByID(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if l == nil || !l.Open() {
-		return nil, ErrLeadState
-	}
-	customerID := int64(0)
-	if l.CustomerID != nil {
-		customerID = *l.CustomerID
-	} else {
-		name := l.Company
-		if name == "" {
-			name = l.ContactName
-		}
-		customerID, err = s.CreateCustomer(ctx, Customer{Name: name, ContactName: l.ContactName, Phone: l.Phone, Email: l.Email})
+// AddLeadCustomer adds an open lead's person as a customer ("Agregar como cliente",
+// #82) and returns the customer's id. The lead stays open. Its customer is customerID
+// when the lead has none and one is given, else its own, and the person becomes one more
+// of its contacts (unless already there with the same data): its main contact isn't
+// touched. With neither, a new customer is created from the lead's company and contact.
+// ErrLeadState: the lead isn't open, or was already added. ErrLeadCustomer: that customer
+// doesn't exist (or was deleted).
+func (s *Store) AddLeadCustomer(ctx context.Context, id, userID, customerID int64) (int64, error) {
+	err := s.inTx(ctx, "add lead as customer", func(tx *sql.Tx) error {
+		l, err := openLead(ctx, tx, id)
 		if err != nil {
-			return nil, fmt.Errorf("store: convert lead %d: %w", id, err)
-		}
-	}
-	q, err := s.CreateDraftQuoteOfType(ctx, customerID, l.UserID, typeID)
-	if err != nil {
-		return nil, fmt.Errorf("store: convert lead %d: %w", id, err)
-	}
-	err = s.inTx(ctx, "convert lead", func(tx *sql.Tx) error {
-		if _, err := openLead(ctx, tx, id); err != nil {
 			return err
+		}
+		if l.CustomerAddedAt != "" {
+			return ErrLeadState
+		}
+		if l.CustomerID != nil {
+			customerID = *l.CustomerID
+		}
+		note := "Agregado como cliente: "
+		var name string
+		if customerID == 0 {
+			if name = l.Company; name == "" {
+				name = l.ContactName
+			}
+			res, err := tx.ExecContext(ctx, `INSERT INTO customers (name, contact_name, phone, email) VALUES (?, ?, ?, ?)`,
+				name, l.ContactName, nullIfEmpty(l.Phone), nullIfEmpty(l.Email))
+			if err != nil {
+				return err
+			}
+			if customerID, err = res.LastInsertId(); err != nil {
+				return err
+			}
+		} else {
+			note = "Agregado como contacto del cliente "
+			err := tx.QueryRowContext(ctx, `SELECT name FROM customers WHERE id = ? AND deleted_at IS NULL`, customerID).Scan(&name)
+			if err == sql.ErrNoRows {
+				return ErrLeadCustomer
+			}
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO customer_contacts (customer_id, name, phone, email, lead_id, created_by)
+				SELECT ?1, ?2, ?3, ?4, ?5, ?6
+				WHERE NOT EXISTS (
+					SELECT 1 FROM (
+						SELECT contact_name AS name, COALESCE(phone, '') AS phone, COALESCE(email, '') AS email
+						FROM customers WHERE id = ?1
+						UNION ALL
+						SELECT name, phone, email FROM customer_contacts WHERE customer_id = ?1
+					) have
+					WHERE have.name = ?2 AND ?3 IN ('', have.phone) AND ?4 IN ('', have.email))`,
+				customerID, l.ContactName, l.Phone, l.Email, id, nullIfZero(userID)); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `
-			UPDATE leads SET status = 'convertido', customer_id = ?, quote_id = ?, next_followup_date = NULL,
-				closed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-			WHERE id = ?`, customerID, q.ID, id); err != nil {
+			UPDATE leads SET customer_id = ?, company = '',
+				customer_added_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+			WHERE id = ?`, customerID, id); err != nil {
 			return err
 		}
-		return addLeadComment(ctx, tx, id, userID, "Convertido en proyecto: cotización "+q.Folio+".")
+		return addLeadComment(ctx, tx, id, userID, note+name+".")
 	})
-	if err != nil {
-		return nil, err
-	}
-	return q, nil
+	return customerID, err
+}
+
+// CloseLead closes an open lead that was added as a customer. Its seguimiento ends.
+func (s *Store) CloseLead(ctx context.Context, id, userID int64) error {
+	return s.inTx(ctx, "close lead", func(tx *sql.Tx) error {
+		l, err := openLead(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if l.CustomerAddedAt == "" {
+			return ErrLeadState
+		}
+		// Stored as convertido without a quote: see leadStatus.
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE leads SET status = 'convertido', quote_id = NULL, next_followup_date = NULL,
+				closed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+			WHERE id = ?`, id); err != nil {
+			return err
+		}
+		return addLeadComment(ctx, tx, id, userID, "Cerrado: ya es cliente.")
+	})
 }

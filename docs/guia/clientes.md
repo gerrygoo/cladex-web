@@ -66,6 +66,13 @@ Es solo un aviso: siempre puedes darlo de alta. Al editar un cliente no se revis
 Las cotizaciones ya emitidas no cambian: su PDF conserva los datos con que se emitió.
 Cualquier usuario, administrador o vendedor, puede editar clientes.
 
+### Otros contactos
+
+Un cliente tiene un contacto principal, el de su formulario. Las demás personas con las
+que trabajas ahí salen abajo, en **Otros contactos**, con su teléfono, su correo y un
+enlace a su lead. Se agregan desde un lead, con
+[Agregar como cliente](leads.md#agregar-un-lead-como-cliente).
+
 ## Historial de un cliente
 
 Al final de la ficha de cada cliente está la sección **Historial**, de lo más reciente a lo
