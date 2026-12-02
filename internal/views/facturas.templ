@@ -679,37 +679,40 @@ templ ProjectFacturas(list []store.Comprobante) {
 }
 
 // ManualFacturaForm records a factura issued outside the app (#63): its XML, required,
-// its PDF, optional, and for P.U.E. that it was already paid and when. primary styles it
-// as the section's main action (when the app doesn't stamp).
+// its PDF, optional, and for P.U.E. that it was already paid and when. It stays closed
+// behind "Registrar una factura" until asked for (#91). primary styles its button as the
+// section's main action (when the app doesn't stamp).
 templ ManualFacturaForm(p store.Project, today string, primary bool) {
-	<form method="post" action={ templ.URL(projectPath(p.Folio) + "/factura/manual") } enctype="multipart/form-data" class="stage-form">
-		<h3>Registrar una factura hecha fuera de la app</h3>
-		<p>Sube el XML timbrado de la factura. De él se toman el folio fiscal, la fecha, el total, el RFC y si es PUE o PPD. Con PUE el Estado de facturación pasa a Facturada; con PPD, a Pendiente complemento de pago.</p>
-		<label>
-			XML de la factura (obligatorio)
-			<input type="file" name="xml" accept=".xml,text/xml,application/xml" required/>
-		</label>
-		<label>
-			PDF de la factura (opcional)
-			<input type="file" name="pdf" accept="application/pdf,.pdf"/>
-		</label>
-		<fieldset>
-			<legend>Si la factura es PUE</legend>
-			<p class="hint">Una factura PUE solo se emite cuando el cliente ya pagó: el pago se registra en Cobro con esta fecha. Si no se ha cobrado, la factura debe ser PPD.</p>
-			if p.CreditDays > 0 {
-				<p class="notice warning">Este proyecto tiene crédito: normalmente su factura es PPD. Si es PUE, confírmalo con el contador.</p>
-			}
+	<details class="disclosure" id="registrar-factura">
+		<summary>Registrar una factura</summary>
+		<form method="post" action={ templ.URL(projectPath(p.Folio) + "/factura/manual") } enctype="multipart/form-data" class="stage-form">
+			<p>Para una factura hecha fuera de la app. Sube el XML timbrado de la factura. De él se toman el folio fiscal, la fecha, el total, el RFC y si es PUE o PPD. Con PUE el Estado de facturación pasa a Facturada; con PPD, a Pendiente complemento de pago.</p>
 			<label>
-				<input type="checkbox" name="cobrado" value="si"/>
-				Ya se cobró
+				XML de la factura (obligatorio)
+				<input type="file" name="xml" accept=".xml,text/xml,application/xml" required/>
 			</label>
 			<label>
-				Fecha del pago
-				<input type="date" name="fecha_pago" max={ today }/>
+				PDF de la factura (opcional)
+				<input type="file" name="pdf" accept="application/pdf,.pdf"/>
 			</label>
-		</fieldset>
-		<button type="submit" class={ templ.KV("primary", primary) }>Registrar factura</button>
-	</form>
+			<fieldset>
+				<legend>Si la factura es PUE</legend>
+				<p class="hint">Una factura PUE solo se emite cuando el cliente ya pagó: el pago se registra en Cobro con esta fecha. Si no se ha cobrado, la factura debe ser PPD.</p>
+				if p.CreditDays > 0 {
+					<p class="notice warning">Este proyecto tiene crédito: normalmente su factura es PPD. Si es PUE, confírmalo con el contador.</p>
+				}
+				<label>
+					<input type="checkbox" name="cobrado" value="si"/>
+					Ya se cobró
+				</label>
+				<label>
+					Fecha del pago
+					<input type="date" name="fecha_pago" max={ today }/>
+				</label>
+			</fieldset>
+			<button type="submit" class={ templ.KV("primary", primary) }>Registrar factura</button>
+		</form>
+	</details>
 }
 
 // ManualWarnings is what a factura recorded by hand says that doesn't match its proyecto:

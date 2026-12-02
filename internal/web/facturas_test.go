@@ -91,7 +91,7 @@ func TestFacturacionEndToEnd(t *testing.T) {
 	projectPage := func() string {
 		return doForm(t, a, admin, p.Page, "GET", "/proyectos/"+folio, map[string]string{"folio": folio}, nil, false).Body.String()
 	}
-	if body := projectPage(); !strings.Contains(body, "Crear factura") || !strings.Contains(body, "Registrar una factura hecha fuera de la app") {
+	if body := projectPage(); !strings.Contains(body, "Crear factura") || !strings.Contains(body, `<summary>Registrar una factura</summary>`) {
 		t.Fatalf("project page should offer Crear factura and the manual factura")
 	}
 	post := func(userID int64, h http.HandlerFunc, path string, pv map[string]string, form url.Values) *httptest.ResponseRecorder {
@@ -463,7 +463,7 @@ func TestFacturacionOff(t *testing.T) {
 	p := NewProjects(a.store)
 	p.fact = facturacion.New(a.store, nil, facturoporti.Status{Sandbox: true, Problem: "no está configurada"})
 	body := doForm(t, a, admin, p.Page, "GET", "/proyectos/"+folio, map[string]string{"folio": folio}, nil, false).Body.String()
-	if !strings.Contains(body, "Registrar una factura hecha fuera de la app") || strings.Contains(body, "Crear factura") {
+	if !strings.Contains(body, `<summary>Registrar una factura</summary>`) || strings.Contains(body, "Crear factura") {
 		t.Error("facturación off should offer only the manual factura")
 	}
 	if _, err := p.fact.Stamp(context.Background(), 1, admin); err == nil || !strings.Contains(err.Error(), "apagada") {

@@ -258,8 +258,8 @@ Se hace en la sección **Facturación** del proyecto, que aparece al recibir la 
 compra. Solo los **administradores** registran facturas; los vendedores ven el estado.
 
 1. Abre el proyecto, que está [[en curso]].
-2. En **Registrar una factura hecha fuera de la app**, sube el **XML de la factura**
-   (obligatorio) y, si quieres, su **PDF**.
+2. Haz clic en **Registrar una factura**: se abre el formulario. Sube el **XML de la
+   factura** (obligatorio) y, si quieres, su **PDF**.
 3. Si la factura es **P.U.E.**, marca **Ya se cobró** y escribe la **fecha del pago**. Es
    obligatorio: una factura P.U.E. solo se emite cuando el cliente ya pagó. Si no se ha
    cobrado, la factura debe ser P.P.D.
