@@ -239,8 +239,9 @@ La cuenta está en la página de la orden de compra, en **Cuenta por pagar**. En
   de la orden de compra, si su forma de pago es crédito.
 - **Vencimiento**: la fecha de la factura más los días de crédito (con contado, la misma
   fecha de la factura).
-- **Estado**: **Pendiente de factura**, **Por pagar**, **Pagado parcial**, **Pagado** o
-  **Vencido** (desde el día siguiente al vencimiento, con los días de atraso).
+- **Estado**: **Pendiente de factura**, **Por pagar**, **Pagado parcial**, **Falta
+  complemento**, **Pagado** o **Vencido** (desde el día siguiente al vencimiento, con los
+  días de atraso).
 
 Si se corrige la orden con una revisión, la cuenta pasa a la revisión, con su factura y sus
 pagos. Si se cancela, ya no se le registra nada.
@@ -281,12 +282,36 @@ orden de compra, dice *"La factura tiene una diferencia de $X contra la orden de
 El monto no puede pasar del saldo. Se puede pagar antes de que llegue la factura. Un pago
 registrado por error se quita con **Eliminar**, con el motivo.
 
+### Complementos de pago del proveedor
+
+Si la factura del proveedor es **PPD**, por cada pago el proveedor emite un complemento de
+pago, a más tardar el día 5 del mes siguiente al pago. Mientras no se sube, el pago dice
+**Falta complemento del proveedor**, con la fecha en que debía llegar. Una cuenta pagada
+por completo a la que le falta algún complemento queda como **Falta complemento**, no como
+Pagado.
+
+1. En **Complementos de pago del proveedor**, haz clic en **Subir complemento de pago**.
+2. Sube el **XML del complemento** (obligatorio) y, si quieres, su **PDF**.
+3. Haz clic en **Subir complemento**.
+
+El complemento se liga solo al pago que cubre: el que tiene el mismo monto (si hay varios,
+el del mismo día). Si ese pago no estaba registrado, se registra con la fecha y el monto
+del complemento. Las partes del complemento que pagan otras facturas no cuentan en esta
+cuenta; súbelo también en la cuenta de esas otras órdenes de compra.
+
+Un complemento subido por error se quita con **Quitar**, con el motivo: sus pagos vuelven
+a quedar sin complemento.
+
+Los administradores que lo pidan en [Mi cuenta](acceso.md#recibir-avisos) reciben un correo
+el día 5 de cada mes con los complementos que faltan.
+
 ### La lista de cuentas por pagar
 
 En **Proyectos** → **Cuentas por pagar** están todas: proveedor, orden de compra,
 proyecto, factura, moneda, monto, pagado, saldo, vencimiento y estado. Primero las
 vencidas y luego por vencimiento. Por omisión muestra las **Pendientes** (todas menos las
-pagadas); arriba se filtran por estado y por moneda.
+pagadas); arriba se filtran por estado y por moneda. El filtro **Falta complemento**
+muestra todas las que tienen algún pago sin complemento, estén pagadas o no.
 
 Hasta abajo está el saldo en pesos y el saldo en dólares, por separado. La app no
 convierte dólares a pesos.

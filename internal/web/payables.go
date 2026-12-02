@@ -279,8 +279,8 @@ func (h *Payables) EliminarPago(w http.ResponseWriter, r *http.Request) {
 	h.done(w, r, project, po, "pago-eliminado")
 }
 
-// Archivo handles GET …/cuenta/factura/{tipo} (xml or pdf) and
-// GET …/cuenta/pagos/{pago}/comprobante.
+// Archivo handles GET …/cuenta/factura/{tipo} and …/cuenta/complementos/{comp}/{tipo}
+// (xml or pdf), and GET …/cuenta/pagos/{pago}/comprobante.
 func (h *Payables) Archivo(w http.ResponseWriter, r *http.Request) {
 	_, _, p := h.load(w, r)
 	if p == nil {
@@ -289,7 +289,14 @@ func (h *Payables) Archivo(w http.ResponseWriter, r *http.Request) {
 	var name, ctype string
 	var data []byte
 	var err error
-	if pago := r.PathValue("pago"); pago != "" {
+	if comp := r.PathValue("comp"); comp != "" {
+		id, perr := strconv.ParseInt(comp, 10, 64)
+		if perr != nil {
+			http.NotFound(w, r)
+			return
+		}
+		name, ctype, data, err = h.store.SupplierComplementFile(r.Context(), p.ID, id, r.PathValue("tipo"))
+	} else if pago := r.PathValue("pago"); pago != "" {
 		id, perr := strconv.ParseInt(pago, 10, 64)
 		if perr != nil {
 			http.NotFound(w, r)
@@ -308,4 +315,93 @@ func (h *Payables) Archivo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	serveUploadedFile(w, r, name, ctype, data)
+}
+
+// Complemento handles POST …/cuenta/complementos: "xml", the supplier's complemento de pago
+// (required, up to 1 MB), and "pdf" (optional, up to 10 MB). It links itself to the
+// payments it covers, or records them.
+func (h *Payables) Complemento(w http.ResponseWriter, r *http.Request) {
+	project, po, p := h.load(w, r)
+	if p == nil {
+		return
+	}
+	limit := int64(store.MaxCFDISize + maxOCFileBytes + 1<<20)
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	if err := r.ParseMultipartForm(limit); err != nil {
+		http.Error(w, "sube el XML del complemento (hasta 1 MB) y, si quieres, su PDF (hasta 10 MB)", http.StatusBadRequest)
+		return
+	}
+	xmlFile, msg, status := uploadedFile(r, "xml", store.MaxCFDISize, cfdiXMLTypes,
+		"el XML no puede pesar más de 1 MB", "el archivo del complemento debe ser su XML", "complemento.xml")
+	if msg != "" {
+		http.Error(w, msg, status)
+		return
+	}
+	if xmlFile == nil {
+		http.Error(w, "sube el XML del complemento: es obligatorio", http.StatusBadRequest)
+		return
+	}
+	pdfFile, msg, status := uploadedFile(r, "pdf", maxOCFileBytes, pdfOnly,
+		"el PDF no puede pesar más de 10 MB", "el PDF del complemento debe ser un archivo PDF", "complemento.pdf")
+	if msg != "" {
+		http.Error(w, msg, status)
+		return
+	}
+	user, _ := UserFromContext(r.Context())
+	res, err := h.store.RecordSupplierComplement(r.Context(), p.ID, user.ID, xmlFile.Data, pdfFile)
+	if err != nil {
+		h.refused(w, r, err, "no se pudo registrar el complemento")
+		return
+	}
+	http.Redirect(w, r, views.POPath(project.Folio, po.ID, "")+"?cuenta=complemento&ligados="+strconv.Itoa(res.Linked)+
+		"&nuevos="+strconv.Itoa(res.Created)+"#cuenta-por-pagar", http.StatusSeeOther)
+}
+
+// complementResultText says what a complemento did with its payments.
+func complementResultText(linked, created string) string {
+	l, _ := strconv.Atoi(linked)
+	n, _ := strconv.Atoi(created)
+	msg := "Complemento de pago registrado."
+	switch {
+	case l == 1:
+		msg += " Se ligó a 1 pago ya registrado."
+	case l > 1:
+		msg += " Se ligó a " + strconv.Itoa(l) + " pagos ya registrados."
+	}
+	switch {
+	case n == 1:
+		msg += " Registró 1 pago nuevo con sus datos."
+	case n > 1:
+		msg += " Registró " + strconv.Itoa(n) + " pagos nuevos con sus datos."
+	}
+	return msg
+}
+
+// QuitarComplemento handles POST …/cuenta/complementos/{comp}/quitar, with "motivo"
+// (required).
+func (h *Payables) QuitarComplemento(w http.ResponseWriter, r *http.Request) {
+	project, po, p := h.load(w, r)
+	if p == nil {
+		return
+	}
+	compID, err := strconv.ParseInt(r.PathValue("comp"), 10, 64)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	reason := strings.TrimSpace(r.FormValue("motivo"))
+	if reason == "" || utf8.RuneCountInString(reason) > maxCommentLen {
+		http.Error(w, "escribe por qué se quita el complemento (hasta 2000 caracteres)", http.StatusBadRequest)
+		return
+	}
+	user, _ := UserFromContext(r.Context())
+	if err := h.store.RemoveSupplierComplement(r.Context(), p.ID, compID, user.ID, reason); err != nil {
+		if errors.Is(err, store.ErrBadTransition) {
+			http.NotFound(w, r)
+			return
+		}
+		h.refused(w, r, err, "no se pudo quitar el complemento")
+		return
+	}
+	h.done(w, r, project, po, "complemento-quitado")
 }

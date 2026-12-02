@@ -215,6 +215,9 @@ func NewMux(build Build, staticFS fs.FS, guide *guia.Guide, db *store.Store, coo
 	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/pagos", admin(payables.Pagos))
 	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/pagos/{pago}/eliminar", admin(payables.EliminarPago))
 	mux.Handle("GET /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/pagos/{pago}/comprobante", admin(payables.Archivo))
+	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/complementos", admin(payables.Complemento))
+	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/complementos/{comp}/quitar", admin(payables.QuitarComplemento))
+	mux.Handle("GET /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/complementos/{comp}/{tipo}", admin(payables.Archivo))
 
 	mux.Handle("GET /facturas", authed(facturas.List))
 	mux.Handle("GET /facturas/{id}", authed(facturas.Page))

@@ -95,6 +95,10 @@ templ PayablesListPage(p PayablesPage, user *NavUser) {
 										<br/>
 										<small>Diferencia contra la O.C.</small>
 									}
+									if r.MissingComplements > 0 && r.State(p.Today) != store.PayableMissingComplement {
+										<br/>
+										<small>{ missingComplementsText(r.MissingComplements) }</small>
+									}
 								</td>
 							</tr>
 						}
@@ -268,6 +272,9 @@ templ poPayable(p PurchaseOrderPage) {
 							<th scope="col" class="num">Monto</th>
 							<th scope="col">Forma de pago</th>
 							<th scope="col">Comprobante</th>
+							if payablePPD(c) {
+								<th scope="col">Complemento del proveedor</th>
+							}
 							<th scope="col">Registró</th>
 							<th scope="col"><span class="visually-hidden">Acciones</span></th>
 						</tr>
@@ -285,6 +292,21 @@ templ poPayable(p PurchaseOrderPage) {
 										—
 									}
 								</td>
+								if payablePPD(c) {
+									<td>
+										if pm.ComplementUUID != "" {
+											<small>{ pm.ComplementUUID }</small>
+										} else if due := store.ComplementDueOn(pm.PaidOn); p.Today > due {
+											<strong class="overdue">Falta complemento del proveedor</strong>
+											<br/>
+											<small>{ "Debía llegar a más tardar el " + dateText(due) }</small>
+										} else {
+											Falta complemento del proveedor
+											<br/>
+											<small>{ "Debe llegar a más tardar el " + dateText(due) }</small>
+										}
+									</td>
+								}
 								<td>{ pm.CreatedByName }</td>
 								<td>
 									<details class="disclosure">
@@ -303,6 +325,9 @@ templ poPayable(p PurchaseOrderPage) {
 					</tbody>
 				</table>
 			</div>
+		}
+		if payablePPD(c) {
+			@poComplements(p, open)
 		}
 		if open && c.Balance() > 0 {
 			<details class="disclosure" id="pago-proveedor">
@@ -366,5 +391,76 @@ templ poPayableCell(c store.Payable, ok bool, today string) {
 			<br/>
 			<small>{ "Saldo " + payableAmount(c.Balance(), c.Currency()) }</small>
 		}
+	}
+}
+
+// poComplements is the cuenta's Complementos de pago del proveedor (#94 B), for a P.P.D.
+// factura: the ones recorded, and the form to upload another while the O.C. is open.
+templ poComplements(p PurchaseOrderPage, open bool) {
+	<h3>Complementos de pago del proveedor</h3>
+	<p class="hint">La factura es PPD: por cada pago, el proveedor emite un complemento de pago a más tardar el día 5 del mes siguiente.</p>
+	if len(p.SupplierComplements) > 0 {
+		<div class="table-scroll">
+			<table>
+				<thead>
+					<tr>
+						<th scope="col">Fecha</th>
+						<th scope="col">Folio fiscal</th>
+						<th scope="col" class="num">Monto</th>
+						<th scope="col">Pagos que cubre</th>
+						<th scope="col">Archivos</th>
+						<th scope="col"><span class="visually-hidden">Acciones</span></th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, sc := range p.SupplierComplements {
+						<tr>
+							<td>{ dateText(sc.IssuedOn) }</td>
+							<td><small>{ sc.UUID }</small></td>
+							<td class="num">{ payableAmount(sc.Amount, p.Payable.Currency()) }</td>
+							<td class="num">{ strconv.Itoa(sc.Payments) }</td>
+							<td>
+								<a href={ templ.URL(PayableComplementPath(p.Project.Folio, p.PO.ID, sc.ID, "xml") + "?descargar=1") }>XML</a>
+								if sc.PDFName != "" {
+									{ " · " }
+									<a href={ templ.URL(PayableComplementPath(p.Project.Folio, p.PO.ID, sc.ID, "pdf")) } target="_blank" rel="noopener">PDF<span class="visually-hidden">(se abre en otra pestaña)</span></a>
+								}
+							</td>
+							<td>
+								if open {
+									<details class="disclosure">
+										<summary>Quitar<span class="visually-hidden">{ " el complemento " + sc.UUID }</span></summary>
+										<form method="post" action={ templ.URL(PayableComplementPath(p.Project.Folio, p.PO.ID, sc.ID, "quitar")) } class="stage-form">
+											<label>
+												Motivo (obligatorio)
+												<textarea name="motivo" rows="2" maxlength="2000" required></textarea>
+											</label>
+											<button type="submit" class="danger" data-confirm="¿Quitar este complemento? Sus pagos vuelven a quedar sin complemento.">Quitar complemento</button>
+										</form>
+									</details>
+								}
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	}
+	if open {
+		<details class="disclosure" id="subir-complemento">
+			<summary>Subir complemento de pago</summary>
+			<form method="post" action={ templ.URL(PayablePath(p.Project.Folio, p.PO.ID, "complementos")) } enctype="multipart/form-data" class="stage-form">
+				<p>Se liga solo al pago que cubre (mismo monto). Si ese pago no está registrado, se registra con los datos del complemento.</p>
+				<label>
+					XML del complemento (obligatorio)
+					<input type="file" name="xml" accept=".xml,text/xml,application/xml" required/>
+				</label>
+				<label>
+					PDF del complemento (opcional)
+					<input type="file" name="pdf" accept="application/pdf,.pdf"/>
+				</label>
+				<button type="submit" class="primary">Subir complemento</button>
+			</form>
+		</details>
 	}
 }

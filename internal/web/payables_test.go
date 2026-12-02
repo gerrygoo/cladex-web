@@ -199,11 +199,13 @@ func TestCuentasPorPagar(t *testing.T) {
 	if rec := postMultipart(t, a, beto, adminOnly(a, pay.Pagos), cuenta+"/pagos", ppv, map[string]string{"fecha": "2026-12-02", "monto": "1886.04", "forma_pago": "03"}, nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("paying the rest = %d: %s", rec.Code, rec.Body.String())
 	}
-	if body := list(""); strings.Contains(body, po.Number) {
-		t.Error("a paid cuenta is still among the Pendientes")
+	// Paid in full, but its factura is PPD: it stays among the Pendientes until the
+	// supplier's complemento is in (TestComplementosProveedor).
+	if body := list(""); !strings.Contains(body, po.Number) || !strings.Contains(body, "Falta complemento") {
+		t.Error("a paid PPD cuenta without its complemento left the Pendientes")
 	}
-	if body := list("?estado=Pagado"); !strings.Contains(body, po.Number) {
-		t.Error("the Pagado filter misses the paid cuenta")
+	if body := list("?estado=Pagado"); strings.Contains(body, po.Number) {
+		t.Error("the Pagado filter shows a cuenta that lacks its complemento")
 	}
 
 	// Deleting a payment and removing the factura need a reason.
@@ -241,4 +243,96 @@ func mustPayable(t *testing.T, a *Auth, poID int64) *store.Payable {
 		t.Fatalf("PayableOfPO = %v, %v", p, err)
 	}
 	return p
+}
+
+// #94, phase B: on a PPD factura each payment shows that the supplier's complemento is
+// missing until it is uploaded, and the complemento links itself to its payment.
+func TestComplementosProveedor(t *testing.T) {
+	a := newTestAuth(t)
+	q := newTestQuotes(t, a)
+	h := NewPurchaseOrders(a.store)
+	pay := NewPayables(a.store)
+	ctx := context.Background()
+	ana := createTestUser(t, a, "ana", "vendedor", "hunter2")
+	beto := createTestUser(t, a, "beto", "admin", "hunter2")
+	customerID, _, _ := seedQuoteBuilderFixtures(t, a)
+	seedPricingSettings(t, a, ana)
+	folio := qa0037(t, a, q, ana, customerID)
+	receiveClientOC(t, a, folio, ana)
+	rec := doForm(t, a, ana, h.Generar, "POST", "/proyectos/"+folio+"/ordenes-de-compra", map[string]string{"folio": folio}, url.Values{}, false)
+	poPath := rec.Header().Get("Location")
+	id, _ := strconv.ParseInt(poPath[strings.LastIndex(poPath, "/")+1:], 10, 64)
+	ppv := map[string]string{"folio": folio, "id": strconv.FormatInt(id, 10)}
+	po, _ := a.store.PurchaseOrderByID(ctx, id)
+	doForm(t, a, beto, adminOnly(a, h.Confirmar), "POST", poPath+"/confirmar", ppv,
+		poFormValues(strconv.FormatInt(*po.SupplierID, 10), allPartidas(6), map[string]string{"domicilio": "Bodega"}), false)
+	cuenta := poPath + "/cuenta"
+	inv := "CCCCCCCC-1111-2222-3333-444444444444"
+	postMultipart(t, a, beto, adminOnly(a, pay.Factura), cuenta+"/factura", ppv, nil,
+		map[string][2]string{"xml": {"B-77.xml", string(supplierCFDI(inv, "CAR191126QX6", "11883.04", "2026-11-01"))}})
+	if rec := postMultipart(t, a, beto, adminOnly(a, pay.Pagos), cuenta+"/pagos", ppv,
+		map[string]string{"fecha": "2026-11-10", "monto": "11883.04", "forma_pago": "03"}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("Pagos = %d: %s", rec.Code, rec.Body.String())
+	}
+	poPage := func(query string) string {
+		return doForm(t, a, beto, h.Page, "GET", poPath+query, ppv, nil, false).Body.String()
+	}
+	body := poPage("")
+	for _, want := range []string{"Falta complemento", "Complemento del proveedor", "Falta complemento del proveedor",
+		"llegar a más tardar el 05/12/2026", "Complementos de pago del proveedor", "Subir complemento de pago",
+		"XML del complemento (obligatorio)", "Subir complemento"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("before the complemento, the page lacks %q", want)
+		}
+	}
+	list := func(query string) string {
+		return doForm(t, a, beto, adminOnly(a, pay.List), "GET", "/cuentas-por-pagar"+query, nil, nil, false).Body.String()
+	}
+	if !strings.Contains(list("?estado=Falta+complemento"), po.Number) {
+		t.Error("the Falta complemento filter misses the cuenta")
+	}
+
+	comp := `<?xml version="1.0" encoding="UTF-8"?>
+<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:pago20="http://www.sat.gob.mx/Pagos20" xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="4.0" Fecha="2026-12-03T12:00:00" SubTotal="0" Moneda="XXX" Total="0" TipoDeComprobante="P" Exportacion="01" LugarExpedicion="64000" Sello="a" NoCertificado="1">
+  <cfdi:Emisor Rfc="CAR191126QX6" Nombre="CABLE ANTI ROBO" RegimenFiscal="601"/>
+  <cfdi:Receptor Rfc="CLA260326Q19" Nombre="CLADEX" DomicilioFiscalReceptor="64000" RegimenFiscalReceptor="601" UsoCFDI="CP01"/>
+  <cfdi:Complemento>
+    <pago20:Pagos Version="2.0">
+      <pago20:Pago FechaPago="2026-11-10T12:00:00" FormaDePagoP="03" MonedaP="MXN" Monto="11883.04">
+        <pago20:DoctoRelacionado IdDocumento="` + inv + `" MonedaDR="MXN" NumParcialidad="1" ImpSaldoAnt="11883.04" ImpPagado="11883.04" ImpSaldoInsoluto="0"/>
+      </pago20:Pago>
+    </pago20:Pagos>
+    <tfd:TimbreFiscalDigital Version="1.1" UUID="EEEEEEEE-1111-2222-3333-444444444444" FechaTimbrado="2026-12-03T12:01:00" RfcProvCertif="SPR190613I52" SelloCFD="a" NoCertificadoSAT="1" SelloSAT="b"/>
+  </cfdi:Complemento>
+</cfdi:Comprobante>`
+	rec = postMultipart(t, a, beto, adminOnly(a, pay.Complemento), cuenta+"/complementos", ppv, nil,
+		map[string][2]string{"xml": {"P-9.xml", comp}, "pdf": {"P-9.pdf", "%PDF-1.4 p"}})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("Complemento = %d: %s", rec.Code, rec.Body.String())
+	}
+	loc := rec.Header().Get("Location")
+	body = poPage(loc[strings.Index(loc, "?"):strings.Index(loc, "#")])
+	for _, want := range []string{"Complemento de pago registrado. Se ligó a 1 pago ya registrado.", "EEEEEEEE-1111-2222-3333-444444444444", "Pagado"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("after the complemento, the page lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "Falta complemento del proveedor") {
+		t.Error("the payment still lacks its complemento")
+	}
+	if rec := postMultipart(t, a, beto, adminOnly(a, pay.Complemento), cuenta+"/complementos", ppv, nil, map[string][2]string{"xml": {"P-9.xml", comp}}); rec.Code != http.StatusBadRequest ||
+		!strings.Contains(rec.Body.String(), "ya está registrado") {
+		t.Errorf("twice = %d: %s", rec.Code, rec.Body.String())
+	}
+	comps, _ := a.store.SupplierComplements(ctx, mustPayable(t, a, id).ID)
+	cpv := map[string]string{"folio": folio, "id": ppv["id"], "comp": strconv.FormatInt(comps[0].ID, 10), "tipo": "pdf"}
+	if rec := doForm(t, a, beto, adminOnly(a, pay.Archivo), "GET", cuenta+"/complementos/x/pdf", cpv, nil, false); rec.Code != http.StatusOK || rec.Body.String() != "%PDF-1.4 p" {
+		t.Errorf("complemento PDF = %d", rec.Code)
+	}
+	if rec := doForm(t, a, beto, adminOnly(a, pay.QuitarComplemento), "POST", cuenta+"/complementos/x/quitar", cpv, url.Values{"motivo": {"era de otra"}}, false); rec.Code != http.StatusSeeOther {
+		t.Fatalf("QuitarComplemento = %d: %s", rec.Code, rec.Body.String())
+	}
+	if body := poPage("?cuenta=complemento-quitado"); !strings.Contains(body, "Complemento quitado.") || !strings.Contains(body, "Falta complemento del proveedor") {
+		t.Error("removing the complemento didn't take")
+	}
 }

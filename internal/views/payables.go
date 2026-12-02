@@ -61,6 +61,8 @@ func (p PayablesPage) Keep(r store.Payable) bool {
 		return false
 	}
 	switch state := r.State(p.Today); p.Estado {
+	case store.PayableMissingComplement:
+		return r.MissingComplements > 0
 	case "":
 		return state != store.PayablePaid
 	case "todas":
@@ -127,6 +129,23 @@ func (p PayablesPage) href(estado, moneda string) string {
 		return "/cuentas-por-pagar"
 	}
 	return "/cuentas-por-pagar?" + q[1:]
+}
+
+// PayableComplementPath is an action on one of the cuenta's complementos.
+func PayableComplementPath(folio string, poID, complementID int64, action string) string {
+	return PayablePath(folio, poID, "complementos/"+strconv.FormatInt(complementID, 10)+"/"+action)
+}
+
+// payablePPD reports whether the cuenta's factura is P.P.D., so its payments take the
+// supplier's complemento.
+func payablePPD(p store.Payable) bool { return p.Invoice != nil && p.Invoice.MetodoPago == "PPD" }
+
+// missingComplementsText is how many payments lack the supplier's complemento.
+func missingComplementsText(n int) string {
+	if n == 1 {
+		return "Falta el complemento de 1 pago"
+	}
+	return "Falta el complemento de " + strconv.Itoa(n) + " pagos"
 }
 
 // payableAmount is an amount with its moneda: "$1,285.28 MXN".

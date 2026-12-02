@@ -112,8 +112,9 @@ type PurchaseOrderPage struct {
 	// Payable is the O.C.'s cuenta por pagar (#94) with its payments, for admins; nil when
 	// it has none or the viewer isn't one. CladexRFC is checked against the factura's
 	// receptor; Today is the day its state is for.
-	Payable          *store.Payable
-	SupplierPayments []store.SupplierPayment
+	Payable             *store.Payable
+	SupplierPayments    []store.SupplierPayment
+	SupplierComplements []store.SupplierComplement
 	CladexRFC        string
 	Today            string
 }

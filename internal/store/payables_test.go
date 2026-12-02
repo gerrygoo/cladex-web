@@ -136,7 +136,8 @@ func TestPayableLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _ = s.PayableOfPO(ctx, poID)
-	if p.State("2027-02-01") != PayablePaid || p.Balance() != 0 || p.Payments != 2 {
+	// Paid in full, but its factura is PPD and no complemento is in.
+	if p.State("2027-02-01") != PayableMissingComplement || p.MissingComplements != 2 || p.Balance() != 0 || p.Payments != 2 {
 		t.Fatalf("paid = %s, %v", p.State("2027-02-01"), p.Balance())
 	}
 	pays, err := s.SupplierPayments(ctx, p.ID)
@@ -313,5 +314,128 @@ func TestPayableStates(t *testing.T) {
 	}
 	if signed(money.Centavos(-300)) != "-$3.00" {
 		t.Error(signed(-300))
+	}
+}
+
+// complementXML is the supplier's complemento de pago: each pago is a day, an amount and
+// the factura it pays.
+func complementXML(uuid string, pagos ...[3]string) string {
+	var body string
+	for _, p := range pagos {
+		body += `<pago20:Pago FechaPago="` + p[0] + `T12:00:00" FormaDePagoP="03" MonedaP="MXN" Monto="` + p[1] + `">
+        <pago20:DoctoRelacionado IdDocumento="` + p[2] + `" MonedaDR="MXN" NumParcialidad="1" ImpSaldoAnt="1" ImpPagado="` + p[1] + `" ImpSaldoInsoluto="0"/>
+      </pago20:Pago>`
+	}
+	return `<?xml version="1.0" encoding="UTF-8"?>
+<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:pago20="http://www.sat.gob.mx/Pagos20" xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="4.0" Serie="P" Folio="9" Fecha="2026-12-03T12:00:00" SubTotal="0" Moneda="XXX" Total="0" TipoDeComprobante="P" Exportacion="01" LugarExpedicion="64000" Sello="a" NoCertificado="1">
+  <cfdi:Emisor Rfc="CAR191126QX6" Nombre="CABLE ANTI ROBO" RegimenFiscal="601"/>
+  <cfdi:Receptor Rfc="CLA010101AB1" Nombre="CLADEX" DomicilioFiscalReceptor="64000" RegimenFiscalReceptor="601" UsoCFDI="CP01"/>
+  <cfdi:Complemento>
+    <pago20:Pagos Version="2.0">
+      ` + body + `
+    </pago20:Pagos>
+    <tfd:TimbreFiscalDigital Version="1.1" UUID="` + uuid + `" FechaTimbrado="2026-12-03T12:01:00" RfcProvCertif="SPR190613I52" SelloCFD="a" NoCertificadoSAT="1" SelloSAT="b"/>
+  </cfdi:Complemento>
+</cfdi:Comprobante>`
+}
+
+func TestSupplierComplements(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	q, userID := poFixture(t, s)
+	sup := seededSupplier(t, s)
+	line, _ := LineFromQuote(catalogLine(1, "CCA 14", 200_000, `{"cost":"5.54"}`), false)
+	poID := confirmPayablePO(t, s, *q.ProjectID, q.ID, userID, PODraft{SupplierID: &sup.ID, Lines: []PurchaseOrderLine{line}}, "OC-QA0001-011226")
+	p, _ := s.PayableOfPO(ctx, poID)
+	var me *ManualError
+	comp := complementXML("EEEEEEEE-1111-2222-3333-444444444444",
+		[3]string{"2026-11-20", "1000.00", "AAAAAAAA-1111-2222-3333-444444444444"},
+		[3]string{"2026-11-28", "285.28", "aaaaaaaa-1111-2222-3333-444444444444"},
+		[3]string{"2026-11-28", "50.00", "FFFFFFFF-0000-0000-0000-000000000000"})
+	if _, err := s.RecordSupplierComplement(ctx, p.ID, userID, []byte(comp), nil); !errors.As(err, &me) || !strings.Contains(me.Msg, "Primero sube la factura") {
+		t.Fatalf("without a factura: %v", err)
+	}
+	pue := supplierXML("AAAAAAAA-1111-2222-3333-444444444444", "CAR191126QX6", "CLA010101AB1", "MXN", "PUE", "2026-11-15", "1108.00", "177.28", "", "1285.28")
+	if err := s.RecordSupplierInvoice(ctx, p.ID, userID, []byte(pue), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RecordSupplierComplement(ctx, p.ID, userID, []byte(comp), nil); !errors.As(err, &me) || !strings.Contains(me.Msg, "es PUE") {
+		t.Fatalf("PUE factura: %v", err)
+	}
+	if err := s.RemoveSupplierInvoice(ctx, p.ID, userID, "era PPD"); err != nil {
+		t.Fatal(err)
+	}
+	ppd := strings.Replace(pue, `MetodoPago="PUE"`, `MetodoPago="PPD"`, 1)
+	if err := s.RecordSupplierInvoice(ctx, p.ID, userID, []byte(ppd), nil); err != nil {
+		t.Fatal(err)
+	}
+	// Two payments recorded; the second one's complemento isn't in yet.
+	for _, day := range []string{"2026-11-20", "2026-11-21"} {
+		if err := s.RecordSupplierPayment(ctx, p.ID, userID, 100_000, day, "03", nil); err == nil && day == "2026-11-21" {
+			t.Fatal("over the saldo")
+		}
+	}
+	if p, _ = s.PayableOfPO(ctx, poID); p.MissingComplements != 1 || p.State("2026-11-15") != PayablePartial {
+		t.Fatalf("before = %d, %s", p.MissingComplements, p.State("2026-11-15"))
+	}
+	if m, err := s.MissingSupplierComplements(ctx, "2026-12-01"); err != nil || len(m) != 1 || m[0].Amount != 100_000 || m[0].InvoiceFolio != "B-77" {
+		t.Fatalf("MissingSupplierComplements = %+v, %v", m, err)
+	}
+	if ComplementDueOn("2026-11-20") != "2026-12-05" || ComplementDueOn("2026-12-31") != "2027-01-05" || ComplementDueOn("x") != "" {
+		t.Error("ComplementDueOn")
+	}
+
+	// It pays $1,000 (linked to the payment of the 20th) and $285.28 (recorded from it);
+	// the part for another factura is ignored.
+	res, err := s.RecordSupplierComplement(ctx, p.ID, userID, []byte(comp), &NewFile{Filename: "p9.pdf", Data: []byte("%PDF")})
+	if err != nil || res.Linked != 1 || res.Created != 1 {
+		t.Fatalf("RecordSupplierComplement = %+v, %v", res, err)
+	}
+	p, _ = s.PayableOfPO(ctx, poID)
+	if p.MissingComplements != 0 || p.Balance() != 0 || p.State("2027-01-01") != PayablePaid {
+		t.Fatalf("after = %d, %v, %s", p.MissingComplements, p.Balance(), p.State("2027-01-01"))
+	}
+	pays, _ := s.SupplierPayments(ctx, p.ID)
+	if len(pays) != 2 || pays[0].ComplementUUID != "EEEEEEEE-1111-2222-3333-444444444444" || pays[1].Amount != 28_528 || pays[1].PaidOn != "2026-11-28" {
+		t.Fatalf("payments = %+v", pays)
+	}
+	comps, err := s.SupplierComplements(ctx, p.ID)
+	if err != nil || len(comps) != 1 || comps[0].Amount != 128_528 || comps[0].Payments != 2 || comps[0].PDFName != "p9.pdf" {
+		t.Fatalf("complements = %+v, %v", comps, err)
+	}
+	if name, _, _, _ := s.SupplierComplementFile(ctx, p.ID, comps[0].ID, "xml"); name != "EEEEEEEE-1111-2222-3333-444444444444.xml" {
+		t.Errorf("xml = %q", name)
+	}
+	if _, err := s.RecordSupplierComplement(ctx, p.ID, userID, []byte(comp), nil); !errors.As(err, &me) || !strings.Contains(me.Msg, "ya está registrado") {
+		t.Errorf("twice: %v", err)
+	}
+	other := complementXML("99999999-1111-2222-3333-444444444444", [3]string{"2026-11-28", "50.00", "FFFFFFFF-0000-0000-0000-000000000000"})
+	if _, err := s.RecordSupplierComplement(ctx, p.ID, userID, []byte(other), nil); !errors.As(err, &me) || !strings.Contains(me.Msg, "no paga la factura") {
+		t.Errorf("another factura's: %v", err)
+	}
+
+	// Removed: both payments lack it again; the one it recorded stays.
+	if err := s.RemoveSupplierComplement(ctx, p.ID, comps[0].ID, userID, "era de otra"); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ = s.PayableOfPO(ctx, poID); p.MissingComplements != 2 || p.State("2027-01-01") != PayableMissingComplement || p.Payments != 2 {
+		t.Fatalf("after removing = %d, %s", p.MissingComplements, p.State("2027-01-01"))
+	}
+	// Recorded again, nothing over the saldo is recorded: both link.
+	if res, err := s.RecordSupplierComplement(ctx, p.ID, userID, []byte(comp), nil); err != nil || res.Linked != 2 || res.Created != 0 {
+		t.Fatalf("again = %+v, %v", res, err)
+	}
+	// One whose payment isn't recorded and passes the saldo is refused.
+	extra := complementXML("88888888-1111-2222-3333-444444444444", [3]string{"2026-11-29", "10.00", "AAAAAAAA-1111-2222-3333-444444444444"})
+	if _, err := s.RecordSupplierComplement(ctx, p.ID, userID, []byte(extra), nil); !errors.As(err, &me) || !strings.Contains(me.Msg, "no hay un pago registrado") {
+		t.Errorf("over the saldo: %v", err)
+	}
+	var history string
+	s.db.QueryRow(`SELECT group_concat(body, '|') FROM quote_comments WHERE quote_id = ?`, q.ID).Scan(&history)
+	for _, want := range []string{"Complemento de pago de la factura del proveedor B-77 registrado en OC-QA0001-011226: $1,285.28 MXN",
+		"Complemento de pago del proveedor quitado"} {
+		if !strings.Contains(history, want) {
+			t.Errorf("history lacks %q", want)
+		}
 	}
 }

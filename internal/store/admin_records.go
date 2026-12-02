@@ -56,6 +56,8 @@ func (s *Store) DeleteProject(ctx context.Context, projectID int64) error {
 		{"project files", `DELETE FROM project_files WHERE project_id = ?1`},
 		{"supplier payments", `DELETE FROM supplier_payments WHERE payable_id IN (SELECT pa.id FROM supplier_payables pa
 			JOIN purchase_orders po ON po.id = pa.purchase_order_id WHERE po.project_id = ?1)`},
+		{"supplier complements", `DELETE FROM supplier_complements WHERE payable_id IN (SELECT pa.id FROM supplier_payables pa
+			JOIN purchase_orders po ON po.id = pa.purchase_order_id WHERE po.project_id = ?1)`},
 		{"supplier invoices", `DELETE FROM supplier_invoices WHERE payable_id IN (SELECT pa.id FROM supplier_payables pa
 			JOIN purchase_orders po ON po.id = pa.purchase_order_id WHERE po.project_id = ?1)`},
 		{"supplier payables", `DELETE FROM supplier_payables WHERE purchase_order_id IN (SELECT id FROM purchase_orders WHERE project_id = ?1)`},

@@ -65,6 +65,7 @@ var StagingTables = map[string]StagingRule{
 	"supplier_payables":     StagingSynthetic,
 	"supplier_invoices":     StagingSynthetic,
 	"supplier_payments":     StagingSynthetic,
+	"supplier_complements":  StagingSynthetic,
 	"project_files":         StagingSynthetic,
 	"comprobantes":          StagingSynthetic,
 	"comprobante_conceptos": StagingSynthetic,

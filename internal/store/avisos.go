@@ -24,6 +24,9 @@ const (
 	// AvisoResumenPerdidos is the monthly email of the proyectos lost in the month before
 	// (#69 D).
 	AvisoResumenPerdidos = "resumen_perdidos"
+	// AvisoComplementoProveedor is the monthly email, on day 5, of the payments to
+	// suppliers whose complemento de pago hasn't been uploaded (#94 B).
+	AvisoComplementoProveedor = "complemento_proveedor"
 )
 
 // AvisoOCJobKind is the job ReceiveOC queues, in its own transaction, when a proyecto's
@@ -65,6 +68,8 @@ var AvisoKinds = []AvisoKind{
 		"Si la orden de compra al proveedor no está confirmada: una hora después de recibir la del cliente, dos horas después de eso y a las 18:00. Si la del cliente llega después de las 15:00, solo una hora y dos horas después. Las que llegan de noche o en fin de semana cuentan desde las 8:00 del siguiente día hábil.", true},
 	{AvisoResumenPerdidos, "Resumen mensual de proyectos perdidos",
 		"El primer día hábil de cada mes a las 9:00: los proyectos perdidos el mes anterior, con su cliente, su valor sin IVA y el motivo.", false},
+	{AvisoComplementoProveedor, "Complementos de pago de proveedores pendientes",
+		"El día 5 de cada mes a las 9:00, si hay pagos a proveedores con factura PPD de meses anteriores que todavía no tienen su complemento de pago.", true},
 }
 
 // IsAvisoKind reports whether kind is one of AvisoKinds.

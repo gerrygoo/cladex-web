@@ -24,10 +24,13 @@ const (
 	PayablePartial        = "Pagado parcial"
 	PayablePaid           = "Pagado"
 	PayableOverdue        = "Vencido"
+	// PayableMissingComplement is a cuenta paid in full whose P.P.D. factura still lacks a
+	// complemento de pago of the supplier for some payment (#94 B).
+	PayableMissingComplement = "Falta complemento"
 )
 
 // PayableStates are the states in the order the filters offer them.
-var PayableStates = []string{PayableOverdue, PayablePendingInvoice, PayableOwed, PayablePartial, PayablePaid}
+var PayableStates = []string{PayableOverdue, PayablePendingInvoice, PayableOwed, PayablePartial, PayableMissingComplement, PayablePaid}
 
 // Payable is a cuenta por pagar with its O.C., proyecto and supplier, its factura in force
 // (nil until there is one) and what has been paid.
@@ -49,6 +52,9 @@ type Payable struct {
 	Invoice    *SupplierInvoice
 	Paid       money.Centavos
 	Payments   int
+	// MissingComplements counts the payments with no complemento of the supplier while the
+	// factura is P.P.D.; 0 otherwise.
+	MissingComplements int
 }
 
 // SupplierInvoice is a supplier's factura as read from its XML.
@@ -83,6 +89,22 @@ type SupplierPayment struct {
 	PaidOn        string
 	FormaPago     string
 	FileName      string
+	CreatedByName string
+	CreatedAt     string
+	// ComplementUUID is the folio fiscal of the supplier's complemento that covers it, ""
+	// while none does.
+	ComplementUUID string
+}
+
+// SupplierComplement is a complemento de pago of the supplier recorded on a cuenta: the
+// amount it pays on the cuenta's factura.
+type SupplierComplement struct {
+	ID            int64
+	UUID          string
+	IssuedOn      string
+	Amount        money.Centavos
+	PDFName       string
+	Payments      int
 	CreatedByName string
 	CreatedAt     string
 }
@@ -123,12 +145,15 @@ func (p Payable) DueOn() string {
 }
 
 // State is the cuenta's state on day today (YYYY-MM-DD): Pendiente de factura until the
-// factura arrives, Pagado once nothing is owed, Vencido from the day after the
-// vencimiento, else Pagado parcial or Por pagar.
+// factura arrives; once nothing is owed, Falta complemento while a payment of a P.P.D.
+// factura lacks the supplier's complemento, then Pagado; Vencido from the day after the
+// vencimiento; else Pagado parcial or Por pagar.
 func (p Payable) State(today string) string {
 	switch due := p.DueOn(); {
 	case p.Invoice == nil:
 		return PayablePendingInvoice
+	case p.Balance() <= 0 && p.MissingComplements > 0:
+		return PayableMissingComplement
 	case p.Balance() <= 0:
 		return PayablePaid
 	case due != "" && today > due:
@@ -194,6 +219,8 @@ const payableSelect = `
 		COALESCE(pa.credit_days, 0), COALESCE(pa.due_on, ''),
 		COALESCE((SELECT SUM(amount) FROM supplier_payments sp WHERE sp.payable_id = pa.id AND sp.deleted_at IS NULL), 0),
 		(SELECT COUNT(*) FROM supplier_payments sp WHERE sp.payable_id = pa.id AND sp.deleted_at IS NULL),
+		CASE WHEN si.metodo_pago = 'PPD' THEN (SELECT COUNT(*) FROM supplier_payments sp
+			WHERE sp.payable_id = pa.id AND sp.deleted_at IS NULL AND sp.complement_id IS NULL) ELSE 0 END,
 		si.id, COALESCE(si.uuid, ''), COALESCE(si.folio, ''), COALESCE(si.issued_on, ''),
 		COALESCE(si.emisor_rfc, ''), COALESCE(si.emisor_nombre, ''), COALESCE(si.receptor_rfc, ''),
 		COALESCE(si.metodo_pago, ''), COALESCE(si.forma_pago, ''), COALESCE(si.moneda, ''),
@@ -215,7 +242,7 @@ func scanPayable(row interface{ Scan(...any) error }) (*Payable, error) {
 	var invID sql.NullInt64
 	err := row.Scan(&p.ID, &p.PurchaseOrderID, &p.PONumber, &p.POStatus, &p.POCurrency, &p.POTotal,
 		&p.ProjectFolio, &p.ProjectName, &p.CustomerName, &p.SupplierName, &p.SupplierRFC,
-		&p.CreditDays, &p.DueOnSet, &p.Paid, &p.Payments,
+		&p.CreditDays, &p.DueOnSet, &p.Paid, &p.Payments, &p.MissingComplements,
 		&invID, &inv.UUID, &inv.Folio, &inv.IssuedOn, &inv.EmisorRFC, &inv.EmisorNombre, &inv.ReceptorRFC,
 		&inv.MetodoPago, &inv.FormaPago, &inv.Moneda, &inv.Subtotal, &inv.IVA, &inv.Retenciones, &inv.Total,
 		&inv.PDFName, &inv.DifferenceAcceptedBy, &inv.DifferenceAcceptedAt, &inv.CreatedByName, &inv.CreatedAt)
@@ -286,8 +313,10 @@ func (s *Store) ListPayables(ctx context.Context) ([]Payable, error) {
 // made.
 func (s *Store) SupplierPayments(ctx context.Context, payableID int64) ([]SupplierPayment, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT sp.id, sp.amount, sp.paid_on, sp.forma_pago, COALESCE(sp.file_name, ''), u.name, sp.created_at
+		SELECT sp.id, sp.amount, sp.paid_on, sp.forma_pago, COALESCE(sp.file_name, ''), u.name, sp.created_at,
+			COALESCE(sc.uuid, '')
 		FROM supplier_payments sp JOIN users u ON u.id = sp.created_by
+		LEFT JOIN supplier_complements sc ON sc.id = sp.complement_id
 		WHERE sp.payable_id = ? AND sp.deleted_at IS NULL
 		ORDER BY sp.paid_on, sp.id`, payableID)
 	if err != nil {
@@ -297,7 +326,7 @@ func (s *Store) SupplierPayments(ctx context.Context, payableID int64) ([]Suppli
 	var out []SupplierPayment
 	for rows.Next() {
 		var p SupplierPayment
-		if err := rows.Scan(&p.ID, &p.Amount, &p.PaidOn, &p.FormaPago, &p.FileName, &p.CreatedByName, &p.CreatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.Amount, &p.PaidOn, &p.FormaPago, &p.FileName, &p.CreatedByName, &p.CreatedAt, &p.ComplementUUID); err != nil {
 			return nil, fmt.Errorf("store: supplier payments of %d: %w", payableID, err)
 		}
 		out = append(out, p)

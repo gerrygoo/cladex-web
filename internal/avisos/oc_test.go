@@ -199,3 +199,51 @@ func TestResumenPerdidos(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+func TestComplementosProveedor(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	// Only admins get it: Ana asked and didn't.
+	f.s.SetUserAvisos(ctx, f.gerry, store.RoleAdmin, []string{store.AvisoComplementoProveedor})
+	f.s.SetUserAvisos(ctx, f.ana, store.RoleVendedor, []string{store.AvisoComplementoProveedor})
+	job := store.Job{Kind: ComplementosJobKind, Payload: `{"month":"2026-12"}`}
+	if result, got := f.handle(t, f.svc.HandleComplementos, job, "2026-12-05T09:00"); len(got) != 0 || !strings.Contains(result, "Sin complementos") {
+		t.Fatalf("with none: %q %v", result, got)
+	}
+
+	// A PPD factura with a payment in November and one in December, neither with its
+	// complemento: on December 5 only November's is due.
+	f.exec(t, `INSERT INTO purchase_orders (id, project_id, quote_id, status, number, seq, document, created_by, total)
+		SELECT 50, project_id, id, 'confirmada', 'OC-QA0001-011126', 1, '{}', ?, 100000 FROM quotes WHERE project_id = ?`, f.gerry, f.project)
+	f.exec(t, `INSERT INTO supplier_payables (id, purchase_order_id) VALUES (7, 50)`)
+	f.exec(t, `INSERT INTO supplier_invoices (payable_id, uuid, folio, issued_on, emisor_rfc, emisor_nombre, receptor_rfc,
+		metodo_pago, moneda, subtotal, iva, retenciones, total, xml, created_by)
+		VALUES (7, 'U1', 'B-77', '2026-11-01', 'CAR191126QX6', 'CABLE ANTI ROBO', 'CLA', 'PPD', 'MXN', 0, 0, 0, 100000, '<x/>', ?)`, f.gerry)
+	f.exec(t, `INSERT INTO supplier_payments (payable_id, amount, paid_on, forma_pago, created_by) VALUES
+		(7, 40000, '2026-11-20', '03', ?), (7, 10000, '2026-12-02', '03', ?)`, f.gerry, f.gerry)
+
+	if got := complementosSlot(time.Date(2026, 12, 1, 0, 0, 0, 0, f.svc.loc), f.svc.loc).Format(slotLayout); got != "2026-12-05T09:00" {
+		t.Errorf("complementosSlot = %s", got)
+	}
+	_, got := f.handle(t, f.svc.HandleComplementos, store.Job{Payload: `{"month":"2026-12"}`}, "2026-12-05T09:00")
+	if len(got) != 1 || got[f.gerry][0] != "Complementos de pago de proveedores pendientes" {
+		t.Fatalf("queued %v", got)
+	}
+	var body string
+	f.raw.QueryRow(`SELECT body_text FROM notifications WHERE user_id = ?`, f.gerry).Scan(&body)
+	for _, want := range []string{"1 pago a proveedores no tiene su complemento de pago", "OC-QA0001-011126 · proyecto QA0001 · factura B-77 · pago de $400.00 MXN del 20/11/2026",
+		"https://cotizador.example/proyectos/QA0001/ordenes-de-compra/50#cuenta-por-pagar"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("aviso lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "$100.00") {
+		t.Error("December's payment isn't due yet")
+	}
+	if f.jobs.keys[len(f.jobs.keys)-1] != "2027-01" {
+		t.Errorf("next aviso queued: %v", f.jobs.keys)
+	}
+	if result, got := f.handle(t, f.svc.HandleComplementos, store.Job{Payload: `{"month":"2027-01"}`}, "2027-01-09T09:00"); len(got) != 0 || !strings.Contains(result, "tarde") {
+		t.Errorf("late: %q %v", result, got)
+	}
+}

@@ -68,6 +68,11 @@ Los avisos que hay:
     hora y dos horas después. Las que llegan de noche (desde las 18:00) o en fin de
     semana cuentan desde las 8:00 del siguiente día hábil. Al **confirmar y descargar** la
     orden de compra al proveedor dejan de llegar.
+  - **Complementos de pago de proveedores pendientes**: el día 5 de cada mes a las 9:00,
+    los pagos a proveedores con factura PPD de meses anteriores que todavía no tienen su
+    complemento de pago (se sube en la cuenta por pagar de la orden de compra), con el
+    proveedor, la orden de compra, el proyecto, el monto y el enlace. Si no falta ninguno,
+    no llega nada.
 
 Los fines de semana no se mandan avisos de seguimiento. Los de un proyecto se detienen en
 cuanto alguien registra un comentario o una nueva fecha de seguimiento, o el proyecto deja
