@@ -26,6 +26,9 @@ templ ProjectPOSection(p store.Project, s ProjectPOs) {
 								<th scope="col">Proveedor</th>
 								<th scope="col">Estado</th>
 								<th scope="col" class="num">Total</th>
+								if s.Payables != nil {
+									<th scope="col">Cuenta por pagar</th>
+								}
 								<th scope="col">PDF</th>
 							</tr>
 						</thead>
@@ -44,6 +47,12 @@ templ ProjectPOSection(p store.Project, s ProjectPOs) {
 										@POStatusBadge(o.Status)
 									</td>
 									<td class="num">{ o.Total.String() }</td>
+									if s.Payables != nil {
+										<td>
+											{{ c, ok := s.Payables[o.ID] }}
+											@poPayableCell(c, ok, s.Today)
+										</td>
+									}
 									<td>
 										<a href={ templ.URL(POPDFPath(p.Folio, o.ID, false)) } target="_blank" rel="noopener">
 											Ver PDF<span class="visually-hidden">{ " de " + o.Label() + " (se abre en otra pestaña)" }</span>
@@ -144,6 +153,9 @@ templ PurchaseOrderView(p PurchaseOrderPage, user *NavUser) {
 				{ " · " + p.PO.CreatedByName }
 			</dd>
 		</dl>
+		if p.Payable != nil {
+			@poPayable(p)
+		}
 		if p.Editable {
 			@poDraftForm(p)
 		} else {

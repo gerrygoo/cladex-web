@@ -282,8 +282,11 @@ func (p *Projects) Seguimiento(w http.ResponseWriter, r *http.Request) {
 }
 
 // today is the viewer's current day (YYYY-MM-DD), in the zone their browser reported.
-func today(r *http.Request) string {
-	return time.Now().In(store.LocationFromContext(r.Context())).Format("2006-01-02")
+func today(r *http.Request) string { return todayIn(r.Context()) }
+
+// todayIn is today in the viewer's time zone, from the request's context.
+func todayIn(ctx context.Context) string {
+	return time.Now().In(store.LocationFromContext(ctx)).Format("2006-01-02")
 }
 
 // Pronostico handles GET /pronostico: the prospectos relevante para pronóstico, as a

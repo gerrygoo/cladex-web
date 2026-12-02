@@ -623,7 +623,8 @@ type POConfirmation struct {
 }
 
 // ConfirmPurchaseOrder saves a borrador's last state (d) and confirms it with c, in one
-// transaction: a revision first marks the O.C. it revises reemplazada. ErrPONotDraft if
+// transaction: a revision first marks the O.C. it revises reemplazada. Confirming opens
+// the O.C.'s cuenta por pagar, or moves the revised one's to it (#94). ErrPONotDraft if
 // it was confirmed meanwhile; a number taken meanwhile fails on the unique indexes.
 func (s *Store) ConfirmPurchaseOrder(ctx context.Context, id int64, d PODraft, c POConfirmation) error {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -659,6 +660,9 @@ func (s *Store) ConfirmPurchaseOrder(ctx context.Context, id int64, d PODraft, c
 		WHERE id = ? AND status = 'borrador'`,
 		c.Number, c.Seq, c.ConfirmedAt, c.UserID, c.Document, c.PDFSHA256, id); err != nil {
 		return fmt.Errorf("store: confirm purchase order %d: %w", id, err)
+	}
+	if err := openPayable(ctx, tx, id, supersedes); err != nil {
+		return fmt.Errorf("store: confirm purchase order %d: payable: %w", id, err)
 	}
 	if err := projectHistory(ctx, tx, projectID, c.UserID, c.HistoryNote); err != nil {
 		return err

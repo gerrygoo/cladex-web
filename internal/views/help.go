@@ -42,6 +42,7 @@ const (
 	HelpFactura               HelpTopic = "/ayuda/facturas#timbrar-una-factura"
 	HelpProveedores           HelpTopic = "/ayuda/proveedores"
 	HelpOrdenCompra           HelpTopic = "/ayuda/ordenes-de-compra"
+	HelpCuentasPorPagar       HelpTopic = "/ayuda/ordenes-de-compra#cuentas-por-pagar"
 
 	// Admin-only screens link to the admin-only guide page.
 	HelpAjustes        HelpTopic = "/ayuda/administracion#márgenes"
@@ -95,6 +96,7 @@ var HelpTopics = map[HelpTopic]bool{
 	HelpFactura:               false,
 	HelpProveedores:           false,
 	HelpOrdenCompra:           false,
+	HelpCuentasPorPagar:       true,
 	HelpAjustes:               true,
 	HelpMateriales:            true,
 	HelpUsuarios:              true,

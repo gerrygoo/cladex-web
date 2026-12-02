@@ -222,3 +222,72 @@ borradores; una orden confirmada se queda.
 
 Un proveedor con órdenes de compra (en cualquier estado) ya no se puede eliminar del
 catálogo; un administrador puede marcarlo como inactivo (ver [Proveedores](proveedores.md)).
+
+:::admin
+## Cuentas por pagar
+
+Cada orden de compra que se confirma abre su **cuenta por pagar**: lo que se le debe al
+proveedor por esa orden. Solo los administradores la ven y la llenan. Las órdenes
+confirmadas antes de que existieran las cuentas por pagar no tienen una.
+
+La cuenta está en la página de la orden de compra, en **Cuenta por pagar**. En la tabla
+**Orden de compra al proveedor** del proyecto se ve su estado y su saldo.
+
+- **Monto**: el total de la factura del proveedor. Mientras no llega, el de la orden de
+  compra.
+- **Condición**: **Contado** o **Crédito** con sus días. Empieza con los días de crédito
+  de la orden de compra, si su forma de pago es crédito.
+- **Vencimiento**: la fecha de la factura más los días de crédito (con contado, la misma
+  fecha de la factura).
+- **Estado**: **Pendiente de factura**, **Por pagar**, **Pagado parcial**, **Pagado** o
+  **Vencido** (desde el día siguiente al vencimiento, con los días de atraso).
+
+Si se corrige la orden con una revisión, la cuenta pasa a la revisión, con su factura y sus
+pagos. Si se cancela, ya no se le registra nada.
+
+### Cambiar la condición o el vencimiento
+
+Haz clic en **Cambiar condición o vencimiento**. Escribe los **Días de crédito** (0 para
+contado) y, si el proveedor dio otra fecha, el **Vencimiento**. Vacío, se calcula solo.
+Haz clic en **Guardar**. El cambio queda en el historial del proyecto.
+
+### Subir la factura del proveedor
+
+1. Haz clic en **Subir la factura del proveedor**.
+2. Sube el **XML de la factura** (obligatorio) y, si quieres, su **PDF**.
+3. Haz clic en **Subir factura**.
+
+Del XML se toman el folio fiscal, la fecha, el emisor, el subtotal, el IVA, las
+retenciones, el total, la moneda y si es PUE o PPD. No se captura nada a mano. Una factura
+ya registrada no se puede subir otra vez.
+
+La app avisa, sin impedir nada, si la factura no es para Cladex, si la emitió otro que no
+es el proveedor de la orden, o si está en otra moneda. Si su total no coincide con el de la
+orden de compra, dice *"La factura tiene una diferencia de $X contra la orden de compra"*:
+
+- Si la diferencia está bien (por ejemplo, unos pesos por decimales), haz clic en
+  **Ignorar la diferencia**. Queda registrado quién la aceptó.
+- Si la factura está mal, haz clic en **Quitar la factura**, escribe el motivo y sube la
+  correcta. Los pagos se quedan.
+
+### Registrar un pago al proveedor
+
+1. Haz clic en **Registrar pago al proveedor**.
+2. Escribe la **Fecha de pago**, el **Monto** (en la moneda de la cuenta) y la **Forma de
+   pago**.
+3. Si tienes el comprobante, elige **Sí** y súbelo (PDF, JPG o PNG). Es opcional.
+4. Haz clic en **Guardar pago**.
+
+El monto no puede pasar del saldo. Se puede pagar antes de que llegue la factura. Un pago
+registrado por error se quita con **Eliminar**, con el motivo.
+
+### La lista de cuentas por pagar
+
+En **Proyectos** → **Cuentas por pagar** están todas: proveedor, orden de compra,
+proyecto, factura, moneda, monto, pagado, saldo, vencimiento y estado. Primero las
+vencidas y luego por vencimiento. Por omisión muestra las **Pendientes** (todas menos las
+pagadas); arriba se filtran por estado y por moneda.
+
+Hasta abajo está el saldo en pesos y el saldo en dólares, por separado. La app no
+convierte dólares a pesos.
+:::

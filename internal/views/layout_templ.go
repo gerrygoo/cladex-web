@@ -204,45 +204,55 @@ func Layout(title string, user *NavUser) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "</ul></details> <details class=\"nav-menu\"><summary>Leads</summary><ul><li><a href=\"/leads/nuevo\">Nuevo lead</a></li><li><a href=\"/leads\">Ver leads</a></li><li><a href=\"/listas-de-precios\">Listas de precios</a></li></ul></details> <details class=\"nav-menu\"><summary>Cotizaciones</summary><ul><li><a href=\"/cotizaciones/nueva\">Nueva cotización</a></li><li><a href=\"/cotizaciones\">Ver cotizaciones</a></li></ul></details> <details class=\"nav-menu\"><summary>Proyectos</summary><ul><li><a href=\"/proyectos\">Ver proyectos</a></li><li><a href=\"/pronostico\">Pronóstico</a></li><li><a href=\"/facturas\">Facturas</a></li></ul></details><details class=\"nav-menu\"><summary>Catálogos</summary><ul><li><a href=\"/productos\">Productos</a></li><li><a href=\"/clientes\">Clientes</a></li><li><a href=\"/proveedores\">Proveedores</a></li>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "</ul></details> <details class=\"nav-menu\"><summary>Leads</summary><ul><li><a href=\"/leads/nuevo\">Nuevo lead</a></li><li><a href=\"/leads\">Ver leads</a></li><li><a href=\"/listas-de-precios\">Listas de precios</a></li></ul></details> <details class=\"nav-menu\"><summary>Cotizaciones</summary><ul><li><a href=\"/cotizaciones/nueva\">Nueva cotización</a></li><li><a href=\"/cotizaciones\">Ver cotizaciones</a></li></ul></details> <details class=\"nav-menu\"><summary>Proyectos</summary><ul><li><a href=\"/proyectos\">Ver proyectos</a></li><li><a href=\"/pronostico\">Pronóstico</a></li><li><a href=\"/facturas\">Facturas</a></li>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			if user.IsAdmin {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "<li><a href=\"/usuarios\">Usuarios</a></li><li><a href=\"/familias\">Familias y tipos de cotización</a></li><li><a href=\"/unidades\">Unidades</a></li><li><a href=\"/ajustes\">Configuración del sistema</a></li>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "<li><a href=\"/cuentas-por-pagar\">Cuentas por pagar</a></li>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "</ul></details> <a href=\"/documentos\">Documentos oficiales</a></nav>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "</ul></details><details class=\"nav-menu\"><summary>Catálogos</summary><ul><li><a href=\"/productos\">Productos</a></li><li><a href=\"/clientes\">Clientes</a></li><li><a href=\"/proveedores\">Proveedores</a></li>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			if user.IsAdmin {
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "<li><a href=\"/usuarios\">Usuarios</a></li><li><a href=\"/familias\">Familias y tipos de cotización</a></li><li><a href=\"/unidades\">Unidades</a></li><li><a href=\"/ajustes\">Configuración del sistema</a></li>")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "</ul></details> <a href=\"/documentos\">Documentos oficiales</a></nav>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "</div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "</div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		if user != nil {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "<div class=\"nav-user\"><a href=\"/ayuda\">Manual de usuario</a> <a href=\"/mi-cuenta\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "<div class=\"nav-user\"><a href=\"/ayuda\">Manual de usuario</a> <a href=\"/mi-cuenta\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var13 string
 			templ_7745c5c3_Var13, templ_7745c5c3_Err = templ.JoinStringErrs(user.Username)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/layout.templ`, Line: 103, Col: 42}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/layout.templ`, Line: 106, Col: 42}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var13))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "</a></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "</a></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "</header><main class=\"app-main\" id=\"contenido\" tabindex=\"-1\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "</header><main class=\"app-main\" id=\"contenido\" tabindex=\"-1\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -250,7 +260,7 @@ func Layout(title string, user *NavUser) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "</main><div id=\"live-status\" class=\"visually-hidden\" role=\"status\"></div></body></html>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "</main><div id=\"live-status\" class=\"visually-hidden\" role=\"status\"></div></body></html>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

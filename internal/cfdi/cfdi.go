@@ -50,6 +50,7 @@ type Comprobante struct {
 	Conceptos []Concepto `xml:"Conceptos>Concepto"`
 	Impuestos struct {
 		TotalImpuestosTrasladados string     `xml:"TotalImpuestosTrasladados,attr"`
+		TotalImpuestosRetenidos   string     `xml:"TotalImpuestosRetenidos,attr"`
 		Traslados                 []Traslado `xml:"Traslados>Traslado"`
 	} `xml:"Impuestos"`
 	Timbre *Timbre `xml:"Complemento>TimbreFiscalDigital"`

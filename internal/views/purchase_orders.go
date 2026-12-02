@@ -36,6 +36,10 @@ type ProjectPOs struct {
 	CanGenerate bool
 	Another     bool // QL with O.C.s already: the button generates another one
 	Hint        string
+	// Payables are the O.C.s' cuentas por pagar by O.C. id (#94), only for admins (nil
+	// otherwise), and Today the day their state is for.
+	Payables map[int64]store.Payable
+	Today    string
 }
 
 // POLineView is one partida on an O.C.'s page. On a borrador it is one of the quote's
@@ -105,6 +109,13 @@ type PurchaseOrderPage struct {
 	Download string
 	// Delivery is the O.C.'s delivery in force (#66), nil while it isn't delivered.
 	Delivery *store.Delivery
+	// Payable is the O.C.'s cuenta por pagar (#94) with its payments, for admins; nil when
+	// it has none or the viewer isn't one. CladexRFC is checked against the factura's
+	// receptor; Today is the day its state is for.
+	Payable          *store.Payable
+	SupplierPayments []store.SupplierPayment
+	CladexRFC        string
+	Today            string
 }
 
 // POStatusLabel is how a status reads.

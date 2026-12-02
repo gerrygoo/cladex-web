@@ -48,6 +48,15 @@ func projectPOs(ctx context.Context, s *store.Store, user *store.AuthenticatedUs
 		return views.ProjectPOs{}, err
 	}
 	sec := views.ProjectPOs{Orders: orders, Show: len(orders) > 0 || store.ProjectTakesPurchaseOrders(project.Status)}
+	if user != nil && user.Role == store.RoleAdmin && len(orders) > 0 {
+		if sec.Payables, err = s.ProjectPayables(ctx, project.ID); err != nil {
+			return sec, err
+		}
+		if len(sec.Payables) == 0 {
+			sec.Payables = nil // O.C.s from before cuentas por pagar: no column
+		}
+		sec.Today = todayIn(ctx)
+	}
 	if !store.ProjectTakesPurchaseOrders(project.Status) || quote == nil {
 		return sec, nil
 	}
@@ -209,6 +218,12 @@ func (h *PurchaseOrders) Page(w http.ResponseWriter, r *http.Request) {
 		page.SuccessMsg = "Revisión creada. Corrige lo que haga falta y confírmala."
 	case q.Get("cancelada") == "1":
 		page.SuccessMsg = "Orden de compra cancelada."
+	default:
+		page.SuccessMsg = map[string]string{
+			"condiciones": "Condición de pago guardada.", "factura": "Factura del proveedor registrada.",
+			"diferencia": "Diferencia aceptada.", "quitada": "Factura quitada. Ya puedes subir la correcta.",
+			"pago": "Pago al proveedor registrado.", "pago-eliminado": "Pago eliminado.",
+		}[q.Get("cuenta")]
 	}
 	h.render(w, r, http.StatusOK, page)
 }
@@ -316,6 +331,21 @@ func (h *PurchaseOrders) page(ctx context.Context, project *store.Project, po *s
 	}
 	t := store.POTotals(current)
 	page.Subtotal, page.IVA, page.Total = t.Subtotal.String(), t.IVA.String(), t.Total.String()
+	if page.IsAdmin && po.Status != store.POBorrador {
+		if page.Payable, err = h.store.PayableOfPO(ctx, po.ID); err != nil {
+			return page, err
+		}
+		if page.Payable != nil {
+			if page.SupplierPayments, err = h.store.SupplierPayments(ctx, page.Payable.ID); err != nil {
+				return page, err
+			}
+			e, err := h.store.EmisorSettings(ctx)
+			if err != nil {
+				return page, err
+			}
+			page.CladexRFC, page.Today = e.RFC, todayIn(ctx)
+		}
+	}
 	return page, nil
 }
 

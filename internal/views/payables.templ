@@ -1,0 +1,370 @@
+package views
+
+import (
+	"strconv"
+
+	"github.com/gerrygoo/cladex-web/internal/store"
+)
+
+// PayablesListPage is Cuentas por pagar (#94, admins): every cuenta por pagar with its
+// saldo, overdue ones first, and the saldo in pesos and in dólares, never converted.
+templ PayablesListPage(p PayablesPage, user *NavUser) {
+	@Layout("Cuentas por pagar", user) {
+		<div class="page-title">
+			<h1>Cuentas por pagar</h1>
+			@HelpLink(HelpCuentasPorPagar)
+		</div>
+		<p>Lo que se les debe a los proveedores por cada orden de compra confirmada. Para registrar su factura o un pago, abre la orden de compra.</p>
+		<nav aria-label="Filtrar por estado" class="filter-links">
+			for _, f := range p.EstadoFilters() {
+				if f.Current {
+					<strong aria-current="page">{ f.Label }</strong>
+				} else {
+					<a href={ templ.URL(f.Href) }>{ f.Label }</a>
+				}
+			}
+		</nav>
+		<nav aria-label="Filtrar por moneda" class="filter-links">
+			for _, f := range p.MonedaFilters() {
+				if f.Current {
+					<strong aria-current="page">{ f.Label }</strong>
+				} else {
+					<a href={ templ.URL(f.Href) }>{ f.Label }</a>
+				}
+			}
+		</nav>
+		if len(p.Rows) == 0 {
+			<p>No hay cuentas por pagar con este filtro.</p>
+		} else {
+			<div class="table-scroll">
+				<table class="forecast-table">
+					<thead>
+						<tr>
+							<th scope="col">Proveedor</th>
+							<th scope="col">Orden de compra</th>
+							<th scope="col">Proyecto</th>
+							<th scope="col">Factura</th>
+							<th scope="col">Moneda</th>
+							<th scope="col" class="num">Monto</th>
+							<th scope="col" class="num">Pagado</th>
+							<th scope="col" class="num">Saldo</th>
+							<th scope="col">Vencimiento</th>
+							<th scope="col">Estado</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, r := range p.Rows {
+							<tr>
+								<td>{ orDash(r.SupplierName) }</td>
+								<td>
+									<a href={ templ.URL(POPath(r.ProjectFolio, r.PurchaseOrderID, "") + "#cuenta-por-pagar") }>{ r.PONumber }</a>
+									if r.POStatus == store.POCancelada {
+										{ " · " }
+										@POStatusBadge(r.POStatus)
+									}
+								</td>
+								<td>
+									<a href={ templ.URL(projectPath(r.ProjectFolio)) }>{ r.ProjectFolio }</a>
+									if r.ProjectName != "" {
+										{ " · " + r.ProjectName }
+									}
+									<br/>
+									<small>{ r.CustomerName }</small>
+								</td>
+								<td>
+									if r.Invoice != nil {
+										{ orDash(r.Invoice.Folio) }
+										<br/>
+										<small>{ dateText(r.Invoice.IssuedOn) }</small>
+									} else {
+										—
+									}
+								</td>
+								<td>{ r.Currency() }</td>
+								<td class="num">{ r.Owed().String() }</td>
+								<td class="num">{ r.Paid.String() }</td>
+								<td class="num">{ payableAmount(r.Balance(), r.Currency()) }</td>
+								<td>{ payableDueText(r) }</td>
+								<td>
+									if r.State(p.Today) == store.PayableOverdue {
+										<strong class="overdue">{ payableStateText(r, p.Today) }</strong>
+									} else {
+										{ payableStateText(r, p.Today) }
+									}
+									if r.DifferencePending() {
+										<br/>
+										<small>Diferencia contra la O.C.</small>
+									}
+								</td>
+							</tr>
+						}
+					</tbody>
+					<tfoot>
+						for _, t := range p.Totals() {
+							<tr>
+								<th scope="row" colspan="7">{ "Saldo en " + t.Moneda }</th>
+								<td class="num">{ payableAmount(t.Saldo, t.Moneda) }</td>
+								<td colspan="2"></td>
+							</tr>
+						}
+					</tfoot>
+				</table>
+			</div>
+			<p><small>Montos con IVA. Hasta que llega la factura del proveedor, el monto es el de la orden de compra. Los pesos y los dólares se suman por separado, sin convertir.</small></p>
+		}
+	}
+}
+
+// poPayable is an O.C.'s Cuenta por pagar (#94), for admins: its condición and
+// vencimiento, the supplier's factura (or the form to upload it) and the payments.
+templ poPayable(p PurchaseOrderPage) {
+	{{ c := *p.Payable }}
+	{{ open := p.PO.Status == store.POConfirmada }}
+	<section id="cuenta-por-pagar">
+		<h2>Cuenta por pagar</h2>
+		<dl class="quote-info">
+			<dt>Estado</dt>
+			<dd>
+				if c.State(p.Today) == store.PayableOverdue {
+					<strong class="overdue">{ payableStateText(c, p.Today) }</strong>
+				} else {
+					{ payableStateText(c, p.Today) }
+				}
+			</dd>
+			<dt>Monto</dt>
+			<dd>
+				{ payableAmount(c.Owed(), c.Currency()) }
+				if c.Invoice == nil {
+					<small>{ " · el de la orden de compra, hasta que llegue la factura" }</small>
+				}
+			</dd>
+			<dt>Pagado</dt>
+			<dd>{ payableAmount(c.Paid, c.Currency()) }</dd>
+			<dt>Saldo</dt>
+			<dd>{ payableAmount(c.Balance(), c.Currency()) }</dd>
+			<dt>Condición</dt>
+			<dd>{ payableTermsText(c) }</dd>
+			<dt>Vencimiento</dt>
+			<dd>
+				{ payableDueText(c) }
+				if c.DueOnSet != "" {
+					<small>{ " · escrito a mano" }</small>
+				}
+			</dd>
+		</dl>
+		if open {
+			<details class="disclosure" id="cuenta-condiciones">
+				<summary>Cambiar condición o vencimiento</summary>
+				<form method="post" action={ templ.URL(PayablePath(p.Project.Folio, p.PO.ID, "condiciones")) } class="stage-form">
+					<label>
+						Días de crédito (0 para contado)
+						<input type="number" name="dias" value={ strconv.FormatInt(c.CreditDays, 10) } min="0" max={ strconv.Itoa(store.MaxCreditDays) } step="1" inputmode="numeric" required/>
+					</label>
+					<label>
+						Vencimiento (opcional; vacío para calcularlo con la fecha de la factura más los días de crédito)
+						<input type="date" name="vence" value={ c.DueOnSet }/>
+					</label>
+					<button type="submit">Guardar<span class="visually-hidden">{ " la condición de pago" }</span></button>
+				</form>
+			</details>
+		}
+		<h3>Factura del proveedor</h3>
+		if inv := c.Invoice; inv != nil {
+			for _, w := range c.Warnings(p.CladexRFC) {
+				<p class="notice warning">{ w }</p>
+			}
+			if c.DifferencePending() {
+				<p class="notice warning">{ payableDifferenceText(c) }</p>
+				if open {
+					<form method="post" action={ templ.URL(PayablePath(p.Project.Folio, p.PO.ID, "factura/ignorar")) } class="stage-form">
+						<button type="submit">Ignorar la diferencia</button>
+					</form>
+					<p class="hint">Si la factura está mal, quítala abajo y sube la correcta.</p>
+				}
+			} else if inv.DifferenceAcceptedBy != "" {
+				<p class="hint">
+					{ "Diferencia de " + payableAmount(c.Difference(), inv.Moneda) + " aceptada por " + inv.DifferenceAcceptedBy + " · " }
+					@Timestamp(inv.DifferenceAcceptedAt)
+				</p>
+			}
+			<dl class="quote-info">
+				<dt>Factura</dt>
+				<dd>{ orDash(inv.Folio) + " · " + dateText(inv.IssuedOn) }</dd>
+				<dt>Folio fiscal</dt>
+				<dd><small>{ inv.UUID }</small></dd>
+				<dt>Emisor</dt>
+				<dd>{ inv.EmisorNombre + " · " + inv.EmisorRFC }</dd>
+				<dt>Método de pago</dt>
+				<dd>{ paymentMethodText(inv.MetodoPago) }</dd>
+				if inv.FormaPago != "" {
+					<dt>Forma de pago</dt>
+					<dd>{ store.SATLabel(store.PaymentForms, inv.FormaPago) }</dd>
+				}
+				<dt>Subtotal</dt>
+				<dd>{ payableAmount(inv.Subtotal, inv.Moneda) }</dd>
+				<dt>IVA</dt>
+				<dd>{ payableAmount(inv.IVA, inv.Moneda) }</dd>
+				if inv.Retenciones > 0 {
+					<dt>Retenciones</dt>
+					<dd>{ payableAmount(inv.Retenciones, inv.Moneda) }</dd>
+				}
+				<dt>Total</dt>
+				<dd>{ payableAmount(inv.Total, inv.Moneda) }</dd>
+				<dt>Archivos</dt>
+				<dd>
+					<a href={ templ.URL(PayablePath(p.Project.Folio, p.PO.ID, "factura/xml") + "?descargar=1") }>Descargar XML</a>
+					if inv.PDFName != "" {
+						{ " · " }
+						<a href={ templ.URL(PayablePath(p.Project.Folio, p.PO.ID, "factura/pdf")) } target="_blank" rel="noopener">Ver PDF<span class="visually-hidden">(se abre en otra pestaña)</span></a>
+					}
+				</dd>
+				<dt>Registró</dt>
+				<dd>
+					{ inv.CreatedByName + " · " }
+					@Timestamp(inv.CreatedAt)
+				</dd>
+			</dl>
+			if open {
+				<details class="disclosure" id="quitar-factura">
+					<summary>Quitar la factura</summary>
+					<form method="post" action={ templ.URL(PayablePath(p.Project.Folio, p.PO.ID, "factura/quitar")) } class="stage-form">
+						<p>Para subir otra en su lugar (por ejemplo, si el proveedor la corrigió). Los pagos se quedan.</p>
+						<label>
+							Motivo (obligatorio, queda en el historial del proyecto)
+							<textarea name="motivo" rows="2" maxlength="2000" required></textarea>
+						</label>
+						<button type="submit" class="danger" data-confirm="¿Quitar la factura del proveedor?">Quitar la factura</button>
+					</form>
+				</details>
+			}
+		} else if open {
+			<details class="disclosure" id="subir-factura">
+				<summary>Subir la factura del proveedor</summary>
+				<form method="post" action={ templ.URL(PayablePath(p.Project.Folio, p.PO.ID, "factura")) } enctype="multipart/form-data" class="stage-form">
+					<p>Del XML se toman el folio fiscal, la fecha, el emisor, los montos, la moneda y si es PUE o PPD.</p>
+					<label>
+						XML de la factura (obligatorio)
+						<input type="file" name="xml" accept=".xml,text/xml,application/xml" required/>
+					</label>
+					<label>
+						PDF de la factura (opcional)
+						<input type="file" name="pdf" accept="application/pdf,.pdf"/>
+					</label>
+					<button type="submit" class="primary">Subir factura</button>
+				</form>
+			</details>
+		} else {
+			<p>Sin factura.</p>
+		}
+		<h3>Pagos al proveedor</h3>
+		if len(p.SupplierPayments) == 0 {
+			<p>Todavía no hay pagos registrados.</p>
+		} else {
+			<div class="table-scroll">
+				<table>
+					<thead>
+						<tr>
+							<th scope="col">Fecha</th>
+							<th scope="col" class="num">Monto</th>
+							<th scope="col">Forma de pago</th>
+							<th scope="col">Comprobante</th>
+							<th scope="col">Registró</th>
+							<th scope="col"><span class="visually-hidden">Acciones</span></th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, pm := range p.SupplierPayments {
+							<tr>
+								<td>{ dateText(pm.PaidOn) }</td>
+								<td class="num">{ payableAmount(pm.Amount, c.Currency()) }</td>
+								<td>{ store.SATLabel(store.PaymentForms, pm.FormaPago) }</td>
+								<td>
+									if pm.FileName != "" {
+										<a href={ templ.URL(PayablePaymentPath(p.Project.Folio, p.PO.ID, pm.ID, "comprobante")) } target="_blank" rel="noopener">{ pm.FileName }</a>
+									} else {
+										—
+									}
+								</td>
+								<td>{ pm.CreatedByName }</td>
+								<td>
+									<details class="disclosure">
+										<summary>Eliminar<span class="visually-hidden">{ " el pago del " + dateText(pm.PaidOn) }</span></summary>
+										<form method="post" action={ templ.URL(PayablePaymentPath(p.Project.Folio, p.PO.ID, pm.ID, "eliminar")) } class="stage-form">
+											<label>
+												Motivo (obligatorio)
+												<textarea name="motivo" rows="2" maxlength="2000" required></textarea>
+											</label>
+											<button type="submit" class="danger" data-confirm="¿Eliminar este pago?">Eliminar pago</button>
+										</form>
+									</details>
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+		if open && c.Balance() > 0 {
+			<details class="disclosure" id="pago-proveedor">
+				<summary>Registrar pago al proveedor</summary>
+				<form method="post" action={ templ.URL(PayablePath(p.Project.Folio, p.PO.ID, "pagos")) } enctype="multipart/form-data" class="stage-form" data-comprobante-form>
+					<div class="followup-dates">
+						<label>
+							Fecha de pago
+							<input type="date" name="fecha" value={ p.Today } max={ p.Today } required/>
+						</label>
+						<label>
+							{ "Monto (con IVA, en " + c.Currency() + ")" }
+							<input type="number" name="monto" value={ centavosValue(c.Balance()) } min="0.01" max={ centavosValue(c.Balance()) } step="0.01" inputmode="decimal" required/>
+						</label>
+					</div>
+					<label>
+						Forma de pago
+						<select name="forma_pago" required>
+							<option value="">Elige…</option>
+							for _, f := range store.PaymentForms {
+								if f.Code != "99" {
+									<option value={ f.Code }>{ f.Code } - { f.Description }</option>
+								}
+							}
+						</select>
+					</label>
+					<fieldset class="probability">
+						<legend>¿Quieres subir un comprobante de pago?</legend>
+						<label>
+							<input type="radio" name="comprobante" value="si"/>
+							Sí
+						</label>
+						<label>
+							<input type="radio" name="comprobante" value="no" checked/>
+							No
+						</label>
+					</fieldset>
+					<label data-comprobante-file hidden>
+						Comprobante de pago (PDF, JPG o PNG de hasta 10 MB)
+						<input type="file" name="archivo" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"/>
+					</label>
+					<button type="submit" class="primary">Guardar pago</button>
+				</form>
+			</details>
+		}
+	</section>
+}
+
+// poPayableCell is an O.C.'s cuenta por pagar in the proyecto's O.C. table: its state and
+// saldo, or a dash when it has none.
+templ poPayableCell(c store.Payable, ok bool, today string) {
+	if !ok {
+		—
+	} else {
+		if c.State(today) == store.PayableOverdue {
+			<strong class="overdue">{ payableStateText(c, today) }</strong>
+		} else {
+			{ payableStateText(c, today) }
+		}
+		if c.Balance() > 0 {
+			<br/>
+			<small>{ "Saldo " + payableAmount(c.Balance(), c.Currency()) }</small>
+		}
+	}
+}

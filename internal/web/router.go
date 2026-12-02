@@ -59,6 +59,7 @@ func NewMux(build Build, staticFS fs.FS, guide *guia.Guide, db *store.Store, coo
 	projects := NewProjects(db)
 	projects.fact = fact
 	purchaseOrders := NewPurchaseOrders(db)
+	payables := NewPayables(db)
 	purchaseOrders.watermark = build.Env.Watermark()
 	facturas := NewFacturas(db, fact, logger)
 	users := NewUsers(db)
@@ -203,6 +204,17 @@ func NewMux(build Build, staticFS fs.FS, guide *guia.Guide, db *store.Store, coo
 	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/entregar", authed(purchaseOrders.Entregar))
 	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/comprobante-entrega", authed(purchaseOrders.ComprobanteEntrega))
 	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/deshacer-entrega", admin(purchaseOrders.DeshacerEntrega))
+
+	// Cuentas por pagar (#94): only admins see and record them.
+	mux.Handle("GET /cuentas-por-pagar", admin(payables.List))
+	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/condiciones", admin(payables.Condiciones))
+	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/factura", admin(payables.Factura))
+	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/factura/ignorar", admin(payables.Ignorar))
+	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/factura/quitar", admin(payables.Quitar))
+	mux.Handle("GET /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/factura/{tipo}", admin(payables.Archivo))
+	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/pagos", admin(payables.Pagos))
+	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/pagos/{pago}/eliminar", admin(payables.EliminarPago))
+	mux.Handle("GET /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/pagos/{pago}/comprobante", admin(payables.Archivo))
 
 	mux.Handle("GET /facturas", authed(facturas.List))
 	mux.Handle("GET /facturas/{id}", authed(facturas.Page))

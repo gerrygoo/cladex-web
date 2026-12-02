@@ -1977,3 +1977,11 @@ span.qty-unit {
   gap: 0.35rem;
   white-space: nowrap;
 }
+
+/* Cuentas por pagar (#94): the list's filters, a row of links with the current one bold */
+nav.filter-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin-block: 0.5rem;
+}
