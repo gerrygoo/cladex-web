@@ -126,8 +126,11 @@ Lo que sigue depende de la etapa.
 **En Orden colocada 100%** (*En curso* o *Cerrado · Ganado*), las secciones siguen el orden
 de la venta:
 
-1. **Seguimiento**: la probabilidad, fija en *Orden colocada 100%*.
-2. **Orden de compra del cliente recibida**.
+1. **Seguimiento**: la probabilidad, fija en *Orden colocada 100%*. Como ya no cambia,
+   está plegada: haz clic en **Ver la probabilidad de cierre** para consultarla.
+2. **Orden de compra del cliente recibida**. En cuanto se confirma una orden de compra al
+   proveedor, se pliega: queda a la vista su número y fecha, y el resto (archivo, quién la
+   registró) se ve con **Ver la orden de compra**.
 3. **Facturación**.
 4. **Cobro**.
 5. En un proyecto **QL**, **Cotización del proveedor**.
@@ -216,7 +219,7 @@ El proyecto queda **En curso**, con sus tres estados al principio: facturación 
 entrega *Sin emitir O.C.* y cobro *Pendiente de pago*, y sus secciones pasan al orden de la venta:
 
 - En **Seguimiento**, la **Probabilidad de cierre** queda fija en **Orden colocada 100%**: los demás pasos se
-  ven, pero ya no se pueden elegir.
+  ven con **Ver la probabilidad de cierre**, pero ya no se pueden elegir.
 - **O.C. esperada** y **Próximo seguimiento** ya no aparecen.
 - En lugar de **Recibir la orden de compra** está **Orden de compra del cliente recibida**: el número,
   la fecha, el archivo (haz clic en su nombre para abrirlo o en **Descargar** para
@@ -408,7 +411,9 @@ proyecto y los administradores, mientras el proyecto no esté *Pagado*.
 2. Escribe los **Días de crédito**: un número entero, p. ej. `30`.
 3. Haz clic en **Guardar**.
 
-Para regresarlo a Contado, desmarca **Se dio crédito** y haz clic en **Guardar**. Cada
+Ya con crédito, **Condiciones de pago** muestra solo los términos (p. ej. *"Crédito 30
+días · Vence 12/12/2026"*); para cambiarlos, haz clic en **Cambiar las condiciones de
+pago**. Para regresarlo a Contado, desmarca **Se dio crédito** y haz clic en **Guardar**. Cada
 cambio queda en el historial: *"Condiciones de pago: crédito 30 días, registrado por
 [usuario] el [fecha]."*
 

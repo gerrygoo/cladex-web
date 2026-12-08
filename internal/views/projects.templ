@@ -364,11 +364,16 @@ templ ProjectPage(p store.Project, today string, quotes []store.Quote, files []s
 		// sale as it happens, with the history last (#91); in any other stage, what is
 		// written most often comes first.
 		if p.Status == store.StageEnCurso {
+			// The probabilidad no longer changes at Orden colocada 100%, so it stays folded
+			// (#92).
 			<section id="seguimiento">
 				<h2>Seguimiento</h2>
-				@probabilitySteps()
+				<details class="disclosure">
+					<summary>Ver la probabilidad de cierre</summary>
+					@probabilitySteps()
+				</details>
 			</section>
-			@ocReceived(p, today, files, receipt)
+			@ocReceived(p, today, files, receipt, pos.Placed())
 			@projectFacturacion(p, today, facturas, factEnabled, user)
 			@ProjectCobroSection(p, cobro, today)
 			@SupplierQuoteSection(supplier, false)
@@ -655,23 +660,12 @@ templ ProjectCobroSection(p store.Project, c ProjectCobro, today string) {
 
 // creditTerms is Cobro's Condiciones de pago (#91). Contado shows only the checkbox;
 // static/app.js shows Días de crédito and Guardar once it is checked, and keeps Guardar
-// while there is a credit to remove. Once paid, or for who can't change it, only the
-// terms, if it has credit.
+// while there is a credit to remove. Once there is a credit, the terms show and the form
+// folds under "Cambiar las condiciones de pago" (#92). Once paid, or for who can't change
+// it, only the terms, if it has credit.
 templ creditTerms(p store.Project, c ProjectCobro) {
-	if c.CanRecord && p.States.Cobro != store.CobroPagado {
-		<h3>Condiciones de pago</h3>
-		<form method="post" action={ templ.URL(projectPath(p.Folio) + "/condiciones") } class="stage-form" data-credit-form data-had-credit?={ p.CreditDays > 0 }>
-			<label>
-				<input type="checkbox" name="credito" value="si" checked?={ p.CreditDays > 0 }/>
-				Se dio crédito
-			</label>
-			<label data-credit-days hidden?={ p.CreditDays == 0 }>
-				Días de crédito
-				<input type="number" name="dias" value={ creditDaysValue(p) } min="1" max={ strconv.Itoa(store.MaxCreditDays) } step="1" inputmode="numeric" required?={ p.CreditDays > 0 }/>
-			</label>
-			<button type="submit" data-credit-save hidden?={ p.CreditDays == 0 }>Guardar<span class="visually-hidden">{ " las condiciones de pago" }</span></button>
-		</form>
-	} else if p.CreditDays > 0 {
+	{{ canChange := c.CanRecord && p.States.Cobro != store.CobroPagado }}
+	if canChange || p.CreditDays > 0 {
 		<h3>Condiciones de pago</h3>
 	}
 	if p.CreditDays > 0 {
@@ -680,6 +674,30 @@ templ creditTerms(p store.Project, c ProjectCobro) {
 			<p class="notice warning">{ creditPUEWarning }</p>
 		}
 	}
+	if canChange {
+		if p.CreditDays > 0 {
+			<details class="disclosure">
+				<summary>Cambiar las condiciones de pago</summary>
+				@creditTermsForm(p)
+			</details>
+		} else {
+			@creditTermsForm(p)
+		}
+	}
+}
+
+templ creditTermsForm(p store.Project) {
+	<form method="post" action={ templ.URL(projectPath(p.Folio) + "/condiciones") } class="stage-form" data-credit-form data-had-credit?={ p.CreditDays > 0 }>
+		<label>
+			<input type="checkbox" name="credito" value="si" checked?={ p.CreditDays > 0 }/>
+			Se dio crédito
+		</label>
+		<label data-credit-days hidden?={ p.CreditDays == 0 }>
+			Días de crédito
+			<input type="number" name="dias" value={ creditDaysValue(p) } min="1" max={ strconv.Itoa(store.MaxCreditDays) } step="1" inputmode="numeric" required?={ p.CreditDays > 0 }/>
+		</label>
+		<button type="submit" data-credit-save hidden?={ p.CreditDays == 0 }>Guardar<span class="visually-hidden">{ " las condiciones de pago" }</span></button>
+	</form>
 }
 
 // followUpAndComments is the one place to write of a proyecto that isn't en curso (issue
@@ -693,7 +711,7 @@ templ followUpAndComments(p store.Project, today string, files []store.ProjectFi
 			@FollowUpForm(p, today)
 		} else {
 			if p.HasOC() {
-				@ocReceived(p, today, files, receipt)
+				@ocReceived(p, today, files, receipt, false)
 			}
 			@projectCommentForm(p)
 		}
@@ -835,67 +853,81 @@ templ probabilitySteps() {
 // date and file to open or download, and who put it on record and when. While the
 // proyecto is en curso and its facturación still pendiente, a disclosure below it
 // corrects the data; one that got there before the data was asked for gets the form open.
-templ ocReceived(p store.Project, today string, files []store.ProjectFile, receipt store.OCReceipt) {
+// Once an O.C. to the supplier is placed, all of it folds under "Ver la orden de compra"
+// (#92).
+templ ocReceived(p store.Project, today string, files []store.ProjectFile, receipt store.OCReceipt, folded bool) {
 	<section id="oc" class="oc-received">
 		if p.Status == store.StageEnCurso {
 			<h2>Orden de compra del cliente recibida</h2>
 		} else {
 			<h3>Orden de compra recibida</h3>
 		}
-		if p.HasOC() {
-			<dl class="quote-info">
-				<dt>No. de O.C.</dt>
-				<dd>{ p.OC.Number }</dd>
-				<dt>Fecha de la O.C.</dt>
-				<dd>{ dateText(p.OC.Date) }</dd>
-				<dt>Archivo</dt>
-				<dd>
-					if len(files) == 0 {
-						Sin archivo
-					}
-					for i, f := range files {
-						if i > 0 {
-							<br/>
-						}
-						<a href={ templ.URL(projectFilePath(p.Folio, f.ID)) }>{ f.Filename }</a>
-						{ " · " }
-						<a href={ templ.URL(projectFilePath(p.Folio, f.ID) + "?descargar=1") }>Descargar<span class="visually-hidden">{ " " + f.Filename }</span></a>
-						<small>
-							{ " · " + fileSizeText(f.Size) }
-							if len(files) > 1 {
-								{ " · " + f.UploadedByName + " · " }
-								@Timestamp(f.UploadedAt)
-								if i == 0 {
-									{ " · el vigente" }
-								}
-							}
-						</small>
-					}
-				</dd>
-				<dt>Registró</dt>
-				<dd>
-					if receipt.UserName != "" {
-						{ receipt.UserName + " · " }
-						@Timestamp(receipt.At)
-					} else {
-						Sin registro
-					}
-				</dd>
-			</dl>
+		if folded && p.HasOC() {
+			<p>{ "O.C. " + p.OC.Number + " del " + dateText(p.OC.Date) }</p>
+			<details class="disclosure">
+				<summary>Ver la orden de compra</summary>
+				@ocReceivedBody(p, today, files, receipt)
+			</details>
 		} else {
-			<p>Este proyecto pasó a En curso antes de que se pidieran los datos de la orden. Captúralos para poder continuar.</p>
-		}
-		if p.Status == store.StageEnCurso && p.States.Facturacion == store.FacturacionPendiente {
-			if p.HasOC() {
-				<details class="disclosure">
-					<summary>Corregir la orden de compra</summary>
-					@OCForm(p, today, "Guardar O.C.", false, true)
-				</details>
-			} else {
-				@OCForm(p, today, "Guardar O.C.", true, true)
-			}
+			@ocReceivedBody(p, today, files, receipt)
 		}
 	</section>
+}
+
+templ ocReceivedBody(p store.Project, today string, files []store.ProjectFile, receipt store.OCReceipt) {
+	if p.HasOC() {
+		<dl class="quote-info">
+			<dt>No. de O.C.</dt>
+			<dd>{ p.OC.Number }</dd>
+			<dt>Fecha de la O.C.</dt>
+			<dd>{ dateText(p.OC.Date) }</dd>
+			<dt>Archivo</dt>
+			<dd>
+				if len(files) == 0 {
+					Sin archivo
+				}
+				for i, f := range files {
+					if i > 0 {
+						<br/>
+					}
+					<a href={ templ.URL(projectFilePath(p.Folio, f.ID)) }>{ f.Filename }</a>
+					{ " · " }
+					<a href={ templ.URL(projectFilePath(p.Folio, f.ID) + "?descargar=1") }>Descargar<span class="visually-hidden">{ " " + f.Filename }</span></a>
+					<small>
+						{ " · " + fileSizeText(f.Size) }
+						if len(files) > 1 {
+							{ " · " + f.UploadedByName + " · " }
+							@Timestamp(f.UploadedAt)
+							if i == 0 {
+								{ " · el vigente" }
+							}
+						}
+					</small>
+				}
+			</dd>
+			<dt>Registró</dt>
+			<dd>
+				if receipt.UserName != "" {
+					{ receipt.UserName + " · " }
+					@Timestamp(receipt.At)
+				} else {
+					Sin registro
+				}
+			</dd>
+		</dl>
+	} else {
+		<p>Este proyecto pasó a En curso antes de que se pidieran los datos de la orden. Captúralos para poder continuar.</p>
+	}
+	if p.Status == store.StageEnCurso && p.States.Facturacion == store.FacturacionPendiente {
+		if p.HasOC() {
+			<details class="disclosure">
+				<summary>Corregir la orden de compra</summary>
+				@OCForm(p, today, "Guardar O.C.", false, true)
+			</details>
+		} else {
+			@OCForm(p, today, "Guardar O.C.", true, true)
+		}
+	}
 }
 
 // ForecastPage is the Pronóstico view, the page the team goes over when it reviews what

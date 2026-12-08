@@ -240,6 +240,8 @@ func TestProjectsFollowUp(t *testing.T) {
 		"<dt>Estado de cobro</dt><dd>Pendiente de pago",
 		// Issue #61: the probability stays in view, fixed.
 		`name="probabilidad_paso" value="90" disabled`, `name="probabilidad_oc" value="100" checked disabled`,
+		// #92: folded, since it no longer changes.
+		`<h2>Seguimiento</h2><details class="disclosure"><summary>Ver la probabilidad de cierre</summary>`,
 		// The comment needs no date.
 		`name="comment"`} {
 		if !strings.Contains(body, want) {
@@ -1381,7 +1383,10 @@ func TestProjectsCreditTerms(t *testing.T) {
 	}
 	waiting := "Crédito 30 días · Vence 30 días después de facturar"
 	check("not invoiced", page(beto), []string{"Pendiente de pago<br>" + waiting, `name="dias" value="30"`, "data-had-credit",
-		"Condiciones de pago: crédito 30 días, registrado por ana el ", "Este proyecto tiene crédito: normalmente su factura es PPD."},
+		"Condiciones de pago: crédito 30 días, registrado por ana el ", "Este proyecto tiene crédito: normalmente su factura es PPD.",
+		// #92: with a credit, the terms show and the form folds below them.
+		"<h3>Condiciones de pago</h3><p>" + waiting + "</p>",
+		`<details class="disclosure"><summary>Cambiar las condiciones de pago</summary><form method="post" action="` + base + `/condiciones"`},
 		[]string{"data-credit-save hidden", "Vencido"})
 	check("another vendedor", page(carlos), []string{"<h3>Condiciones de pago</h3><p>" + waiting}, []string{"Se dio crédito"})
 	table := func(query string) string {
@@ -1422,7 +1427,8 @@ func TestProjectsCreditTerms(t *testing.T) {
 	if code := terms(ana, "", "1"); code != http.StatusSeeOther {
 		t.Fatalf("unchecking = %d", code)
 	}
-	check("contado again", page(ana), []string{"<br>Contado</dd>", "Condiciones de pago: contado, registrado por ana el "}, nil)
+	check("contado again", page(ana), []string{"<br>Contado</dd>", "Condiciones de pago: contado, registrado por ana el "},
+		[]string{"Cambiar las condiciones de pago"})
 	if err := a.store.RecordPayment(ctx, project.ID, ana, project.Total, "2026-11-12", "03", nil); err != nil {
 		t.Fatal(err)
 	}

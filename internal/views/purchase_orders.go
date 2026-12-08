@@ -42,6 +42,17 @@ type ProjectPOs struct {
 	Today    string
 }
 
+// Placed is whether an O.C. to the supplier is confirmed (placed with the supplier), so
+// what led up to it can fold away on the proyecto page (#92).
+func (s ProjectPOs) Placed() bool {
+	for _, o := range s.Orders {
+		if o.Status == store.POConfirmada {
+			return true
+		}
+	}
+	return false
+}
+
 // POLineView is one partida on an O.C.'s page. On a borrador it is one of the quote's
 // lines, Checked when it is in the O.C.; NoCost marks one without a cost to buy at, and
 // TakenBy names the O.C. of the proyecto that already has it (QL).
