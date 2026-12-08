@@ -79,6 +79,7 @@ var appRoutes = []route{
 	{"POST", "/proveedores/1/eliminar", true},
 	{"POST", "/proveedores/1/inactivar", true},
 	{"POST", "/proveedores/1/reactivar", true},
+	{"POST", "/proveedores/1/revisar-efos", true},
 
 	{"GET", "/cotizaciones", false},
 	{"GET", "/cotizaciones/nueva", false},
@@ -125,6 +126,8 @@ var appRoutes = []route{
 	{"GET", "/proyectos/QA0001/ordenes-de-compra/1/cuenta/pagos/1/comprobante", true},
 	{"POST", "/proyectos/QA0001/ordenes-de-compra/1/cuenta/complementos", true},
 	{"POST", "/proyectos/QA0001/ordenes-de-compra/1/cuenta/complementos/1/quitar", true},
+	{"POST", "/proyectos/QA0001/ordenes-de-compra/1/cuenta/complementos/1/revisar", true},
+	{"POST", "/proyectos/QA0001/ordenes-de-compra/1/cuenta/factura/revisar", true},
 	{"GET", "/proyectos/QA0001/ordenes-de-compra/1/cuenta/complementos/1/xml", true},
 	{"POST", "/proyectos/QA0001/ordenes-de-compra", false},
 	{"GET", "/proyectos/QA0001/ordenes-de-compra/1", false},

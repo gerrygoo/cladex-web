@@ -80,6 +80,10 @@ type SupplierInvoice struct {
 	DifferenceAcceptedAt string
 	CreatedByName        string
 	CreatedAt            string
+	// SAT is what the SAT said of the factura, EFOS where its emisor stands on the lista
+	// de EFOS, when they were last checked (#94 C).
+	SAT  SATCheck
+	EFOS EFOSCheck
 }
 
 // SupplierPayment is one payment to the supplier.
@@ -107,6 +111,7 @@ type SupplierComplement struct {
 	Payments      int
 	CreatedByName string
 	CreatedAt     string
+	SAT           SATCheck
 }
 
 // Owed is what the cuenta is for: the factura's total, or the O.C.'s until it arrives.
@@ -226,7 +231,9 @@ const payableSelect = `
 		COALESCE(si.metodo_pago, ''), COALESCE(si.forma_pago, ''), COALESCE(si.moneda, ''),
 		COALESCE(si.subtotal, 0), COALESCE(si.iva, 0), COALESCE(si.retenciones, 0), COALESCE(si.total, 0),
 		COALESCE(si.pdf_name, ''), COALESCE(au.name, ''), COALESCE(si.difference_accepted_at, ''),
-		COALESCE(iu.name, ''), COALESCE(si.created_at, '')
+		COALESCE(iu.name, ''), COALESCE(si.created_at, ''),
+		COALESCE(si.sat_estado, ''), COALESCE(si.sat_nota, ''), COALESCE(si.sat_revisado_at, ''),
+		si.efos, COALESCE(si.efos_nota, '')
 	FROM supplier_payables pa
 	JOIN purchase_orders po ON po.id = pa.purchase_order_id
 	JOIN projects p ON p.id = po.project_id
@@ -240,12 +247,15 @@ func scanPayable(row interface{ Scan(...any) error }) (*Payable, error) {
 	var p Payable
 	var inv SupplierInvoice
 	var invID sql.NullInt64
+	var efos sql.NullString
+	var efosNota string
 	err := row.Scan(&p.ID, &p.PurchaseOrderID, &p.PONumber, &p.POStatus, &p.POCurrency, &p.POTotal,
 		&p.ProjectFolio, &p.ProjectName, &p.CustomerName, &p.SupplierName, &p.SupplierRFC,
 		&p.CreditDays, &p.DueOnSet, &p.Paid, &p.Payments, &p.MissingComplements,
 		&invID, &inv.UUID, &inv.Folio, &inv.IssuedOn, &inv.EmisorRFC, &inv.EmisorNombre, &inv.ReceptorRFC,
 		&inv.MetodoPago, &inv.FormaPago, &inv.Moneda, &inv.Subtotal, &inv.IVA, &inv.Retenciones, &inv.Total,
-		&inv.PDFName, &inv.DifferenceAcceptedBy, &inv.DifferenceAcceptedAt, &inv.CreatedByName, &inv.CreatedAt)
+		&inv.PDFName, &inv.DifferenceAcceptedBy, &inv.DifferenceAcceptedAt, &inv.CreatedByName, &inv.CreatedAt,
+		&inv.SAT.Estado, &inv.SAT.Nota, &inv.SAT.At, &efos, &efosNota)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -254,6 +264,7 @@ func scanPayable(row interface{ Scan(...any) error }) (*Payable, error) {
 	}
 	if invID.Valid {
 		inv.ID = invID.Int64
+		inv.EFOS = scanEFOS(efos, efosNota, inv.SAT.At)
 		p.Invoice = &inv
 	}
 	return &p, nil

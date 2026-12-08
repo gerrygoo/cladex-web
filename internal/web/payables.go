@@ -9,6 +9,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/gerrygoo/cladex-web/internal/cfdi"
+	"github.com/gerrygoo/cladex-web/internal/facturacion"
+	"github.com/gerrygoo/cladex-web/internal/facturoporti"
 	"github.com/gerrygoo/cladex-web/internal/store"
 	"github.com/gerrygoo/cladex-web/internal/views"
 )
@@ -19,10 +22,33 @@ import (
 type Payables struct {
 	store *store.Store
 	pos   *PurchaseOrders
+	// fact asks the SAT about the suppliers' CFDIs and RFCs (#94 C).
+	fact *facturacion.Service
 }
 
-func NewPayables(s *store.Store) *Payables {
-	return &Payables{store: s, pos: NewPurchaseOrders(s)}
+// NewPayables builds the handlers; fact nil is facturación off: nothing is checked.
+func NewPayables(s *store.Store, fact *facturacion.Service) *Payables {
+	if fact == nil {
+		fact = facturacion.New(s, nil, facturoporti.Status{Problem: "no está configurada"})
+	}
+	return &Payables{store: s, pos: NewPurchaseOrders(s), fact: fact}
+}
+
+// cfdiFacts are what the SAT check needs of an uploaded CFDI; ok false when it isn't one
+// (the store then says what is wrong with it).
+func cfdiFacts(doc []byte) (x *cfdi.Comprobante, ok bool) {
+	x, err := cfdi.Parse(string(doc))
+	return x, err == nil
+}
+
+// satOf asks the SAT about a parsed CFDI.
+func (h *Payables) satOf(r *http.Request, x *cfdi.Comprobante) store.SATCheck {
+	return h.fact.SATStatus(r.Context(), x.UUID(), x.Emisor.Rfc, x.Receptor.Rfc, x.Total)
+}
+
+// cancelledMsg refuses a CFDI the SAT has as cancelled.
+func cancelledMsg(what, uuid string) string {
+	return what + " está cancelada ante el SAT (folio fiscal " + uuid + "): pide al proveedor la vigente."
 }
 
 // List handles GET /cuentas-por-pagar: "estado" filters by state ("" pendientes, "todas",
@@ -150,8 +176,20 @@ func (h *Payables) Factura(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user, _ := UserFromContext(r.Context())
+	var sat store.SATCheck
+	x, parsed := cfdiFacts(xmlFile.Data)
+	if parsed && x.TipoDeComprobante == "I" && p.Invoice == nil {
+		if sat = h.satOf(r, x); sat.Estado == store.SATCancelado {
+			http.Error(w, cancelledMsg("La factura", x.UUID()), http.StatusBadRequest)
+			return
+		}
+	}
 	if err := h.store.RecordSupplierInvoice(r.Context(), p.ID, user.ID, xmlFile.Data, pdfFile); err != nil {
 		h.refused(w, r, err, "esta cuenta ya tiene factura: quítala antes de subir otra")
+		return
+	}
+	if err := h.store.SetSupplierInvoiceChecks(r.Context(), p.ID, user.ID, sat, h.fact.EFOS(r.Context(), x.Emisor.Rfc)); err != nil {
+		serverError(w, r, err)
 		return
 	}
 	h.done(w, r, project, po, "factura")
@@ -348,9 +386,21 @@ func (h *Payables) Complemento(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user, _ := UserFromContext(r.Context())
+	var sat store.SATCheck
+	x, parsed := cfdiFacts(xmlFile.Data)
+	if parsed && x.TipoDeComprobante == "P" {
+		if sat = h.satOf(r, x); sat.Estado == store.SATCancelado {
+			http.Error(w, cancelledMsg("El complemento", x.UUID()), http.StatusBadRequest)
+			return
+		}
+	}
 	res, err := h.store.RecordSupplierComplement(r.Context(), p.ID, user.ID, xmlFile.Data, pdfFile)
 	if err != nil {
 		h.refused(w, r, err, "no se pudo registrar el complemento")
+		return
+	}
+	if err := h.store.SetSupplierComplementChecks(r.Context(), res.ID, sat); err != nil {
+		serverError(w, r, err)
 		return
 	}
 	http.Redirect(w, r, views.POPath(project.Folio, po.ID, "")+"?cuenta=complemento&ligados="+strconv.Itoa(res.Linked)+
@@ -404,4 +454,57 @@ func (h *Payables) QuitarComplemento(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.done(w, r, project, po, "complemento-quitado")
+}
+
+// RevisarFactura handles POST …/cuenta/factura/revisar: asks the SAT again about the
+// factura in force and its emisor's RFC.
+func (h *Payables) RevisarFactura(w http.ResponseWriter, r *http.Request) {
+	project, po, p := h.load(w, r)
+	if p == nil {
+		return
+	}
+	_, _, doc, err := h.store.SupplierInvoiceFile(r.Context(), p.ID, "xml")
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	x, ok := cfdiFacts(doc)
+	if !ok {
+		http.Error(w, "esta cuenta no tiene factura", http.StatusConflict)
+		return
+	}
+	user, _ := UserFromContext(r.Context())
+	if err := h.store.SetSupplierInvoiceChecks(r.Context(), p.ID, user.ID, h.satOf(r, x), h.fact.EFOS(r.Context(), x.Emisor.Rfc)); err != nil {
+		h.refused(w, r, err, "esta cuenta no tiene factura")
+		return
+	}
+	h.done(w, r, project, po, "revisada")
+}
+
+// RevisarComplemento handles POST …/cuenta/complementos/{comp}/revisar.
+func (h *Payables) RevisarComplemento(w http.ResponseWriter, r *http.Request) {
+	project, po, p := h.load(w, r)
+	if p == nil {
+		return
+	}
+	compID, err := strconv.ParseInt(r.PathValue("comp"), 10, 64)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	_, _, doc, err := h.store.SupplierComplementFile(r.Context(), p.ID, compID, "xml")
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	x, ok := cfdiFacts(doc)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	if err := h.store.SetSupplierComplementChecks(r.Context(), compID, h.satOf(r, x)); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	h.done(w, r, project, po, "revisada")
 }

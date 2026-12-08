@@ -23,7 +23,7 @@ func (s *Store) SupplierComplements(ctx context.Context, id int64) ([]SupplierCo
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT sc.id, sc.uuid, sc.issued_on, sc.amount, COALESCE(sc.pdf_name, ''),
 			(SELECT COUNT(*) FROM supplier_payments sp WHERE sp.complement_id = sc.id AND sp.deleted_at IS NULL),
-			u.name, sc.created_at
+			u.name, sc.created_at, COALESCE(sc.sat_estado, ''), COALESCE(sc.sat_nota, ''), COALESCE(sc.sat_revisado_at, '')
 		FROM supplier_complements sc JOIN users u ON u.id = sc.created_by
 		WHERE sc.payable_id = ? AND sc.removed_at IS NULL
 		ORDER BY sc.issued_on, sc.id`, id)
@@ -34,7 +34,8 @@ func (s *Store) SupplierComplements(ctx context.Context, id int64) ([]SupplierCo
 	var out []SupplierComplement
 	for rows.Next() {
 		var c SupplierComplement
-		if err := rows.Scan(&c.ID, &c.UUID, &c.IssuedOn, &c.Amount, &c.PDFName, &c.Payments, &c.CreatedByName, &c.CreatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.UUID, &c.IssuedOn, &c.Amount, &c.PDFName, &c.Payments, &c.CreatedByName, &c.CreatedAt,
+			&c.SAT.Estado, &c.SAT.Nota, &c.SAT.At); err != nil {
 			return nil, fmt.Errorf("store: supplier complements of %d: %w", id, err)
 		}
 		out = append(out, c)
@@ -45,6 +46,7 @@ func (s *Store) SupplierComplements(ctx context.Context, id int64) ([]SupplierCo
 // ComplementResult says what recording a complemento did with its payments: Linked to
 // payments already recorded, Created from the complemento itself.
 type ComplementResult struct {
+	ID              int64
 	Linked, Created int
 }
 
@@ -146,6 +148,7 @@ func (s *Store) RecordSupplierComplement(ctx context.Context, id, userID int64, 
 		if err != nil {
 			return err
 		}
+		res.ID = compID
 		for _, pt := range parts {
 			var paymentID int64
 			err := tx.QueryRowContext(ctx, `

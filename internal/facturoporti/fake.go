@@ -24,6 +24,10 @@ type Fake struct {
 	xmls      map[string]string // UUID → XML
 	cancelled map[string]bool
 	n         int
+	// sat is what the SAT says of CFDIs the fake didn't stamp (a supplier's), by UUID;
+	// efos the lista de EFOS, by RFC (see SetSAT and SetEFOS).
+	sat  map[string]string
+	efos map[string]string
 
 	// Refuse, when set, makes the next stamp answer with this SAT-style error.
 	Refuse string
@@ -38,7 +42,23 @@ type Fake struct {
 }
 
 func NewFake() *Fake {
-	return &Fake{stamps: map[string]string{}, xmls: map[string]string{}, cancelled: map[string]bool{}}
+	return &Fake{stamps: map[string]string{}, xmls: map[string]string{}, cancelled: map[string]bool{},
+		sat: map[string]string{}, efos: map[string]string{}}
+}
+
+// SetSAT makes the SAT answer estado (Vigente, Cancelado) for a CFDI the fake didn't stamp.
+func (f *Fake) SetSAT(uuid, estado string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sat[strings.ToUpper(uuid)] = estado
+}
+
+// SetEFOS puts rfc on the lista de EFOS with status (presunto, definitivo, desvirtuado,
+// sentencia_favorable); any other RFC isn't on it.
+func (f *Fake) SetEFOS(rfc, status string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.efos[strings.ToUpper(rfc)] = status
 }
 
 // Stamps is how many distinct CFDIs the fake has stamped.
@@ -61,6 +81,8 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.cancel(w, body)
 	case "/validar/estatuscfdi":
 		f.status(w, body)
+	case "/validar/efos":
+		f.efosList(w, body)
 	default:
 		http.NotFound(w, r)
 	}
@@ -148,6 +170,9 @@ func (f *Fake) status(w http.ResponseWriter, body []byte) {
 	}
 	uuid := strings.ToUpper(reqs[0].UUID)
 	estado, estatus := "No Encontrado", ""
+	if e, ok := f.sat[uuid]; ok {
+		estado = e
+	}
 	if _, ok := f.xmls[uuid]; ok {
 		estado = "Vigente"
 		if f.CancelPending {
@@ -243,4 +268,35 @@ func fakeXML(req StampRequest, uuid string, now time.Time) string {
 		strings.ToLower(uuid), fecha)
 	b.WriteString(`</cfdi:Complemento></cfdi:Comprobante>`)
 	return b.String()
+}
+
+// efosList answers /validar/efos the way its OpenAPI schema says (EfosRespuesta): one item
+// per RFC on a list, with the publication fields of its status filled in.
+func (f *Fake) efosList(w http.ResponseWriter, body []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var reqs []struct{ RFC string }
+	json.Unmarshal(body, &reqs)
+	field := map[string]string{
+		"presunto":            "publicacion_DOF_Presuntos",
+		"definitivo":          "publicacion_DOF_Definitivos",
+		"desvirtuado":         "publicacion_DOF_Desvirtuados",
+		"sentencia_favorable": "publicacion_DOF_Sentencia_Favorable",
+	}
+	out := []map[string]any{}
+	for _, r := range reqs {
+		rfc := strings.ToUpper(r.RFC)
+		st, ok := f.efos[rfc]
+		if !ok {
+			continue
+		}
+		item := map[string]any{"rfc": rfc, "nombre": "CONTRIBUYENTE " + rfc, "situacion_Contribuyente": st}
+		// A definitivo was a presunto first; a desvirtuado too.
+		if st != "presunto" {
+			item["publicacion_DOF_Presuntos"] = "01/02/2025"
+		}
+		item[field[st]] = "15/06/2025"
+		out = append(out, item)
+	}
+	writeJSON(w, out)
 }

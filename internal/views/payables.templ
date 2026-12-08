@@ -2,6 +2,7 @@ package views
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/gerrygoo/cladex-web/internal/store"
 )
@@ -174,6 +175,12 @@ templ poPayable(p PurchaseOrderPage) {
 		}
 		<h3>Factura del proveedor</h3>
 		if inv := c.Invoice; inv != nil {
+			{{ revisar := "" }}
+			if open {
+				{{ revisar = PayablePath(p.Project.Folio, p.PO.ID, "factura/revisar") }}
+			}
+			@satNotice(inv.SAT, revisar)
+			@efosNotice(inv.EFOS, "El emisor de la factura")
 			for _, w := range c.Warnings(p.CladexRFC) {
 				<p class="notice warning">{ w }</p>
 			}
@@ -408,6 +415,7 @@ templ poComplements(p PurchaseOrderPage, open bool) {
 						<th scope="col">Folio fiscal</th>
 						<th scope="col" class="num">Monto</th>
 						<th scope="col">Pagos que cubre</th>
+						<th scope="col">Ante el SAT</th>
 						<th scope="col">Archivos</th>
 						<th scope="col"><span class="visually-hidden">Acciones</span></th>
 					</tr>
@@ -419,6 +427,25 @@ templ poComplements(p PurchaseOrderPage, open bool) {
 							<td><small>{ sc.UUID }</small></td>
 							<td class="num">{ payableAmount(sc.Amount, p.Payable.Currency()) }</td>
 							<td class="num">{ strconv.Itoa(sc.Payments) }</td>
+							<td>
+								switch sc.SAT.Estado {
+									case store.SATVigente:
+										Vigente
+									case store.SATCancelado:
+										<strong class="overdue">Cancelado</strong>
+									default:
+										if sc.SAT.Estado == store.SATNoEncontrado {
+											No encontrado
+										} else {
+											Sin revisar
+										}
+										if open {
+											<form method="post" action={ templ.URL(PayableComplementPath(p.Project.Folio, p.PO.ID, sc.ID, "revisar")) }>
+												<button type="submit">Revisar<span class="visually-hidden">{ " el complemento " + sc.UUID + " ante el SAT" }</span></button>
+											</form>
+										}
+								}
+							</td>
 							<td>
 								<a href={ templ.URL(PayableComplementPath(p.Project.Folio, p.PO.ID, sc.ID, "xml") + "?descargar=1") }>XML</a>
 								if sc.PDFName != "" {
@@ -462,5 +489,76 @@ templ poComplements(p PurchaseOrderPage, open bool) {
 				<button type="submit" class="primary">Subir complemento</button>
 			</form>
 		</details>
+	}
+}
+
+// efosNotice is where an RFC stands on the SAT's lista de EFOS (#94 C). who names it ("Este
+// proveedor", "El emisor de la factura").
+templ efosNotice(e store.EFOSCheck, who string) {
+	if e.Risky() {
+		<p class="notice warning">
+			<strong>{ who + " está en la lista negra del SAT (EFOS) como " + efosStatusText(e.Status) + "." }</strong>
+			{ " Sus facturas podrían no ser deducibles: confírmalo con el contador antes de comprarle o pagarle." }
+		</p>
+	} else if e.Cleared() {
+		<p class="hint">{ who + " aparece en la lista negra del SAT (EFOS), pero " + efosStatusText(e.Status) + ": ya no está señalado." }</p>
+	} else if e.Checked {
+		<p class="hint">{ who + " no está en la lista negra del SAT (EFOS)." }</p>
+	} else if e.Nota != "" {
+		<p class="hint">{ e.Nota }</p>
+	} else {
+		<p class="hint">{ who + " todavía no se revisa en la lista negra del SAT (EFOS)." }</p>
+	}
+}
+
+// satNotice is what the SAT said of a CFDI, with "Revisar de nuevo ante el SAT" while the
+// O.C. is open (action, "" for none).
+templ satNotice(c store.SATCheck, action string) {
+	if c.Estado == store.SATCancelado {
+		<p class="notice warning"><strong>{ satEstadoText(c) }</strong></p>
+	} else if c.Estado == store.SATVigente {
+		<p class="hint">
+			{ satEstadoText(c) + " · revisada el " }
+			@Timestamp(c.At)
+		</p>
+	} else {
+		<p class="notice warning">{ satEstadoText(c) }</p>
+	}
+	if action != "" && c.Estado != store.SATVigente {
+		<form method="post" action={ templ.URL(action) } class="stage-form">
+			<button type="submit">Revisar de nuevo ante el SAT</button>
+		</form>
+	}
+}
+
+// projectCostBox is the proyecto's Cuadre de costos (#94 C), for admins.
+templ projectCostBox(p store.Project, s ProjectPOs) {
+	if c, ok := projectCostCheck(p, s); ok {
+		<h3 id="cuadre-de-costos">Cuadre de costos (sin IVA)</h3>
+		<dl class="quote-info">
+			<dt>Costo registrado</dt>
+			<dd>{ c.Cost.String() }</dd>
+			<dt>Órdenes de compra</dt>
+			<dd>{ c.Ordered.String() }</dd>
+			<dt>Facturas de proveedores</dt>
+			<dd>{ c.Invoiced.String() }</dd>
+			<dt>Diferencia</dt>
+			<dd>
+				if c.Flag {
+					<strong class="overdue">{ signedAmount(c.Diff) + " · descuadre" }</strong>
+				} else {
+					{ signedAmount(c.Diff) }
+					if c.Diff != 0 && len(c.Missing) == 0 && len(c.Manual) == 0 {
+						<small>{ " · las facturas coinciden con sus órdenes de compra (o se aceptó su diferencia); la diferencia viene de las órdenes de compra contra la cotización" }</small>
+					}
+				}
+			</dd>
+		</dl>
+		if len(c.Missing) > 0 {
+			<p class="hint">{ "Faltan facturas de proveedor: " + strings.Join(c.Missing, "; ") + "." }</p>
+		}
+		if len(c.Manual) > 0 {
+			<p class="hint">{ "Pendiente de cuadrar a mano (factura en dólares): " + strings.Join(c.Manual, "; ") + "." }</p>
+		}
 	}
 }

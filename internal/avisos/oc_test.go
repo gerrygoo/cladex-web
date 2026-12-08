@@ -247,3 +247,54 @@ func TestComplementosProveedor(t *testing.T) {
 		t.Errorf("late: %q %v", result, got)
 	}
 }
+
+func TestVencimientosProveedor(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.s.SetUserAvisos(ctx, f.gerry, store.RoleAdmin, []string{store.AvisoVencimientoProveedor})
+	// A factura of 1 December with 9 días de crédito: due on the 10th, $1,000 owed of
+	// $1,500.
+	f.exec(t, `INSERT INTO purchase_orders (id, project_id, quote_id, status, number, seq, document, created_by, total)
+		SELECT 50, project_id, id, 'confirmada', 'OC-QA0001-011226', 1, '{}', ?, 150000 FROM quotes WHERE project_id = ?`, f.gerry, f.project)
+	f.exec(t, `INSERT INTO supplier_payables (id, purchase_order_id, credit_days) VALUES (7, 50, 9)`)
+	f.exec(t, `INSERT INTO supplier_invoices (payable_id, uuid, issued_on, emisor_rfc, emisor_nombre, receptor_rfc,
+		metodo_pago, moneda, subtotal, iva, retenciones, total, xml, created_by)
+		VALUES (7, 'U1', '2026-12-01', 'CAR191126QX6', 'CABLE ANTI ROBO', 'CLA', 'PUE', 'MXN', 0, 0, 0, 150000, '<x/>', ?)`, f.gerry)
+	f.exec(t, `INSERT INTO supplier_payments (payable_id, amount, paid_on, forma_pago, created_by) VALUES (7, 50000, '2026-12-02', '03', ?)`, f.gerry)
+
+	job := func(day string) store.Job { return store.Job{Payload: `{"day":"` + day + `"}`} }
+	for day, want := range map[string]string{
+		"2026-12-05": "vence en 5 días (10/12/2026)",
+		"2026-12-07": "vence en 3 días",
+		"2026-12-09": "vence mañana",
+		"2026-12-10": "vence hoy",
+		"2026-12-11": "venció ayer",
+		"2026-12-14": "venció hace 4 días",
+	} {
+		_, got := f.handle(t, f.svc.HandleVencimientos, job(day), day+"T09:00")
+		if len(got[f.gerry]) != 1 {
+			t.Fatalf("%s: queued %v", day, got)
+		}
+		var body string
+		f.raw.QueryRow(`SELECT body_text FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 1`, f.gerry).Scan(&body)
+		if !strings.Contains(body, want) || !strings.Contains(body, "OC-QA0001-011226 · proyecto QA0001 · saldo $1,000.00 MXN") {
+			t.Errorf("%s: aviso lacks %q:\n%s", day, want, body)
+		}
+	}
+	for _, day := range []string{"2026-12-04", "2026-12-06", "2026-12-08"} {
+		if result, got := f.handle(t, f.svc.HandleVencimientos, job(day), day+"T09:00"); len(got) != 0 || !strings.Contains(result, "Sin cuentas") {
+			t.Errorf("%s: %q %v", day, result, got)
+		}
+	}
+	// Paid: nothing more.
+	f.exec(t, `INSERT INTO supplier_payments (payable_id, amount, paid_on, forma_pago, created_by) VALUES (7, 100000, '2026-12-15', '03', ?)`, f.gerry)
+	if result, got := f.handle(t, f.svc.HandleVencimientos, job("2026-12-16"), "2026-12-16T09:00"); len(got) != 0 || !strings.Contains(result, "Sin cuentas") {
+		t.Errorf("paid: %q %v", result, got)
+	}
+	if f.jobs.keys[len(f.jobs.keys)-1] != "2026-12-17" {
+		t.Errorf("next aviso queued: %v", f.jobs.keys)
+	}
+	if result, got := f.handle(t, f.svc.HandleVencimientos, job("2026-12-17"), "2026-12-17T13:00"); len(got) != 0 || !strings.Contains(result, "tarde") {
+		t.Errorf("late: %q %v", result, got)
+	}
+}

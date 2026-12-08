@@ -198,3 +198,102 @@ func payableDifferenceText(p store.Payable) string {
 	return "La factura tiene una diferencia de " + sign + d.String() + " " + p.Invoice.Moneda + " contra la orden de compra (" +
 		payableAmount(p.Invoice.Total, p.Invoice.Moneda) + " contra " + payableAmount(p.POTotal, p.POCurrency) + ")."
 }
+
+// efosStatusText is an EFOS status in words.
+func efosStatusText(status string) string {
+	switch status {
+	case store.EFOSPresunto:
+		return "presunto"
+	case store.EFOSDefinitivo:
+		return "definitivo"
+	case store.EFOSDesvirtuado:
+		return "desvirtuado"
+	case store.EFOSSentenciaFavorable:
+		return "con sentencia favorable"
+	}
+	return status
+}
+
+// satEstadoText is what the SAT said of a CFDI, in words.
+func satEstadoText(c store.SATCheck) string {
+	switch c.Estado {
+	case store.SATVigente:
+		return "Vigente ante el SAT"
+	case store.SATCancelado:
+		return "Cancelada ante el SAT: pide al proveedor la vigente."
+	case store.SATNoEncontrado:
+		return "El SAT todavía no la encuentra. Puede tardar unas horas en aparecer; revísala de nuevo más tarde."
+	}
+	if c.Nota != "" {
+		return c.Nota
+	}
+	return "Todavía no se revisa ante el SAT."
+}
+
+// CostCheck is the proyecto's Cuadre de costos (#94 C), before IVA: the cost its quote
+// registered against what the suppliers' facturas in pesos add up to.
+type CostCheck struct {
+	// Cost is the quote's cost, Ordered what the O.C.s in pesos add up to (they price the
+	// same partidas at cost, rounded to the centavo per partida), Invoiced the facturas.
+	// Diff is Invoiced − Cost.
+	Cost, Ordered, Invoiced, Diff money.Centavos
+	// Missing names the O.C.s whose factura hasn't arrived ("proveedor, O.C."); while there
+	// are any, the difference isn't a descuadre yet. Manual names those whose factura is in
+	// dólares: they aren't added up and are squared by hand.
+	Missing, Manual []string
+	// Flag: the difference stands (every factura is in, all in pesos) and some factura
+	// differs from its O.C. without anyone accepting it ("Ignorar la diferencia"). What is
+	// left once every factura matches its O.C. comes from the O.C.s against the quote.
+	Flag bool
+}
+
+// projectCostCheck builds it from the proyecto's O.C.s and their cuentas por pagar; ok is
+// false when there is nothing to square (no cuentas, or a confirmed O.C. from before
+// cuentas por pagar, whose factura can't be recorded).
+func projectCostCheck(p store.Project, s ProjectPOs) (c CostCheck, ok bool) {
+	if s.Payables == nil {
+		return c, false
+	}
+	c.Cost = p.Cost()
+	pending := false
+	for _, o := range s.Orders {
+		pa, has := s.Payables[o.ID]
+		if !has {
+			if o.Status == store.POConfirmada {
+				return c, false
+			}
+			continue
+		}
+		name := orDash(pa.SupplierName) + ", " + pa.PONumber
+		if o.Status == store.POConfirmada && o.Currency != "USD" {
+			c.Ordered += o.Subtotal
+		}
+		switch inv := pa.Invoice; {
+		case inv == nil && o.Status == store.POConfirmada:
+			c.Missing = append(c.Missing, name)
+		case inv == nil:
+		case inv.Moneda != "MXN":
+			c.Manual = append(c.Manual, name)
+		default:
+			c.Invoiced += inv.Subtotal
+			if pa.DifferencePending() {
+				pending = true
+			}
+		}
+	}
+	c.Diff = c.Invoiced - c.Cost
+	// A factura in dólares leaves the sum incomplete: that is squared by hand, not flagged.
+	c.Flag = c.Diff != 0 && len(c.Missing) == 0 && len(c.Manual) == 0 && pending
+	return c, true
+}
+
+// signedAmount is an amount with its sign: +$3.00, -$3.00, $0.00.
+func signedAmount(c money.Centavos) string {
+	switch {
+	case c > 0:
+		return "+" + c.String()
+	case c < 0:
+		return "-" + (-c).String()
+	}
+	return c.String()
+}

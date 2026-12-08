@@ -66,6 +66,7 @@ templ ProjectPOSection(p store.Project, s ProjectPOs) {
 			} else {
 				<p>Este proyecto todavía no tiene orden de compra al proveedor.</p>
 			}
+			@projectCostBox(p, s)
 			if s.CanGenerate {
 				<form method="post" action={ templ.URL("/proyectos/" + p.Folio + "/ordenes-de-compra") } class="stage-form">
 					<p>Se arma con las partidas de la cotización vigente, a costo sin margen.</p>

@@ -176,6 +176,7 @@ func newJobRunner(db *store.Store, notifyCfg *notify.Config, logger *slog.Logger
 	runner.Register(avisos.SupplierJobKind, seguimiento.HandleSupplier)
 	runner.Register(avisos.PerdidosJobKind, seguimiento.HandlePerdidos)
 	runner.Register(avisos.ComplementosJobKind, seguimiento.HandleComplementos)
+	runner.Register(avisos.VencimientosJobKind, seguimiento.HandleVencimientos)
 	return runner, seguimiento
 }
 
@@ -298,6 +299,9 @@ func runServer() {
 	}
 	if err := seguimiento.ScheduleComplementos(ctx); err != nil {
 		logger.Error("avisos: schedule the next aviso de complementos de proveedor", slog.Any("err", err))
+	}
+	if err := seguimiento.ScheduleVencimientos(ctx); err != nil {
+		logger.Error("avisos: schedule the next aviso de vencimientos de cuentas por pagar", slog.Any("err", err))
 	}
 	runnerDone := make(chan struct{})
 	go func() {

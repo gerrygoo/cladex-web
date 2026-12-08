@@ -10,7 +10,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/gerrygoo/cladex-web/internal/facturacion"
+	"github.com/gerrygoo/cladex-web/internal/facturoporti"
 	"github.com/gerrygoo/cladex-web/internal/store"
 )
 
@@ -60,7 +63,7 @@ func TestCuentasPorPagar(t *testing.T) {
 	q := newTestQuotes(t, a)
 	p := NewProjects(a.store)
 	h := NewPurchaseOrders(a.store)
-	pay := NewPayables(a.store)
+	pay := NewPayables(a.store, nil)
 	ctx := context.Background()
 	ana := createTestUser(t, a, "ana", "vendedor", "hunter2")
 	beto := createTestUser(t, a, "beto", "admin", "hunter2")
@@ -251,7 +254,7 @@ func TestComplementosProveedor(t *testing.T) {
 	a := newTestAuth(t)
 	q := newTestQuotes(t, a)
 	h := NewPurchaseOrders(a.store)
-	pay := NewPayables(a.store)
+	pay := NewPayables(a.store, nil)
 	ctx := context.Background()
 	ana := createTestUser(t, a, "ana", "vendedor", "hunter2")
 	beto := createTestUser(t, a, "beto", "admin", "hunter2")
@@ -334,5 +337,136 @@ func TestComplementosProveedor(t *testing.T) {
 	}
 	if body := poPage("?cuenta=complemento-quitado"); !strings.Contains(body, "Complemento quitado.") || !strings.Contains(body, "Falta complemento del proveedor") {
 		t.Error("removing the complemento didn't take")
+	}
+}
+
+// checkingFacturacion is facturación with Facturoporti's token but no CSD wired in: enough
+// to ask the SAT, through the fake.
+func checkingFacturacion(t *testing.T, a *Auth) (*facturacion.Service, *facturoporti.Fake) {
+	t.Helper()
+	fake := facturoporti.NewFake()
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+	return &facturacion.Service{Store: a.store, Now: time.Now,
+		Client: &facturoporti.Client{BaseURL: srv.URL, Token: "tok", HTTP: srv.Client()},
+		Status: facturoporti.Status{Enabled: true}}, fake
+}
+
+// #94, phase C: the supplier's factura and complementos are checked with the SAT, and its
+// RFC on the lista de EFOS; a cancelled one is refused. The proyecto squares its cost.
+func TestRevisionesSATProveedores(t *testing.T) {
+	a := newTestAuth(t)
+	q := newTestQuotes(t, a)
+	h := NewPurchaseOrders(a.store)
+	pr := NewProjects(a.store)
+	fact, fake := checkingFacturacion(t, a)
+	pay := NewPayables(a.store, fact)
+	sp := NewSuppliers(a.store)
+	sp.fact = fact
+	ctx := context.Background()
+	ana := createTestUser(t, a, "ana", "vendedor", "hunter2")
+	beto := createTestUser(t, a, "beto", "admin", "hunter2")
+	customerID, _, _ := seedQuoteBuilderFixtures(t, a)
+	seedPricingSettings(t, a, ana)
+	folio := qa0037(t, a, q, ana, customerID)
+	receiveClientOC(t, a, folio, ana)
+	rec := doForm(t, a, ana, h.Generar, "POST", "/proyectos/"+folio+"/ordenes-de-compra", map[string]string{"folio": folio}, url.Values{}, false)
+	poPath := rec.Header().Get("Location")
+	id, _ := strconv.ParseInt(poPath[strings.LastIndex(poPath, "/")+1:], 10, 64)
+	ppv := map[string]string{"folio": folio, "id": strconv.FormatInt(id, 10)}
+	po, _ := a.store.PurchaseOrderByID(ctx, id)
+	doForm(t, a, beto, adminOnly(a, h.Confirmar), "POST", poPath+"/confirmar", ppv,
+		poFormValues(strconv.FormatInt(*po.SupplierID, 10), allPartidas(6), map[string]string{"domicilio": "Bodega"}), false)
+	po, _ = a.store.PurchaseOrderByID(ctx, id)
+	cuenta := poPath + "/cuenta"
+	poPage := func(query string) string {
+		return doForm(t, a, beto, h.Page, "GET", poPath+query, ppv, nil, false).Body.String()
+	}
+	projectPage := func() string {
+		return doForm(t, a, beto, pr.Page, "GET", "/proyectos/"+folio, map[string]string{"folio": folio}, nil, false).Body.String()
+	}
+	// Before the factura: its cost box waits on it.
+	if body := projectPage(); !strings.Contains(body, "Cuadre de costos (sin IVA)") || !strings.Contains(body, "Faltan facturas de proveedor: Cable Anti Robo, "+po.Number+".") {
+		t.Error("the cost box doesn't say the factura is missing")
+	}
+
+	// A cancelled factura is refused.
+	cancelled := "BBBBBBBB-1111-2222-3333-444444444444"
+	fake.SetSAT(cancelled, "Cancelado")
+	rec = postMultipart(t, a, beto, adminOnly(a, pay.Factura), cuenta+"/factura", ppv, nil,
+		map[string][2]string{"xml": {"x.xml", string(supplierCFDI(cancelled, "CAR191126QX6", "11883.04", "2026-12-01"))}})
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "La factura está cancelada ante el SAT") {
+		t.Fatalf("cancelled factura = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// A vigente one from a supplier on the lista de EFOS: recorded, with the warning.
+	inv := "CCCCCCCC-1111-2222-3333-444444444444"
+	fake.SetSAT(inv, "Vigente")
+	fake.SetEFOS("CAR191126QX6", facturoporti.EFOSDefinitivo)
+	rec = postMultipart(t, a, beto, adminOnly(a, pay.Factura), cuenta+"/factura", ppv, nil,
+		map[string][2]string{"xml": {"x.xml", string(supplierCFDI(inv, "CAR191126QX6", "11886.04", "2026-12-01"))}})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("Factura = %d: %s", rec.Code, rec.Body.String())
+	}
+	body := poPage("")
+	for _, want := range []string{"Vigente ante el SAT · revisada el", "El emisor de la factura está en la lista negra del SAT (EFOS) como definitivo.",
+		"Sus facturas podrían no ser deducibles"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("after the factura, the page lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "Revisar de nuevo ante el SAT") {
+		t.Error("a vigente factura offers to check it again")
+	}
+	// The catalog's supplier got it too.
+	supPage := doForm(t, a, beto, sp.Page, "GET", "/proveedores/x", map[string]string{"id": strconv.FormatInt(*po.SupplierID, 10)}, nil, false).Body.String()
+	if !strings.Contains(supPage, "Este proveedor está en la lista negra del SAT (EFOS) como definitivo.") || !strings.Contains(supPage, "Revisar en la lista negra del SAT") {
+		t.Error("the supplier's page lacks its EFOS warning")
+	}
+	// It cleared itself: checking again says so.
+	fake.SetEFOS("CAR191126QX6", facturoporti.EFOSDesvirtuado)
+	spv := map[string]string{"id": strconv.FormatInt(*po.SupplierID, 10)}
+	if rec := doForm(t, a, beto, adminOnly(a, sp.RevisarEFOS), "POST", "/proveedores/x/revisar-efos", spv, url.Values{}, false); rec.Code != http.StatusSeeOther {
+		t.Fatalf("RevisarEFOS = %d", rec.Code)
+	}
+	supPage = doForm(t, a, beto, sp.Page, "GET", "/proveedores/x?guardado=efos", spv, nil, false).Body.String()
+	if !strings.Contains(supPage, "Revisado en la lista negra del SAT.") || !strings.Contains(supPage, "pero desvirtuado: ya no está señalado") {
+		t.Error("checking again didn't take")
+	}
+
+	// The cost box: the quote's cost is $10,244.01 (its margin rounds), the factura's
+	// subtotal $10,244.00: flagged until the factura's difference is accepted.
+	if body := projectPage(); !strings.Contains(body, "-$0.01 · descuadre") {
+		t.Errorf("the cost box doesn't flag the difference:\n%s", body[strings.Index(body, "Cuadre de costos"):][:600])
+	}
+	doForm(t, a, beto, adminOnly(a, pay.Ignorar), "POST", cuenta+"/factura/ignorar", ppv, url.Values{}, false)
+	if body := projectPage(); strings.Contains(body, "descuadre") || !strings.Contains(body, "las facturas coinciden con sus órdenes de compra") {
+		t.Error("an accepted difference is still flagged")
+	}
+
+	// The SAT can't find it yet: recorded, with the button to check again.
+	doForm(t, a, beto, adminOnly(a, pay.Quitar), "POST", cuenta+"/factura/quitar", ppv, url.Values{"motivo": {"prueba"}}, false)
+	late := "DDDDDDDD-1111-2222-3333-444444444444"
+	postMultipart(t, a, beto, adminOnly(a, pay.Factura), cuenta+"/factura", ppv, nil,
+		map[string][2]string{"xml": {"x.xml", string(supplierCFDI(late, "CAR191126QX6", "11883.04", "2026-12-01"))}})
+	if body := poPage(""); !strings.Contains(body, "El SAT todavía no la encuentra") || !strings.Contains(body, "Revisar de nuevo ante el SAT") {
+		t.Error("a factura the SAT can't find isn't offered a new check")
+	}
+	fake.SetSAT(late, "Cancelado")
+	if rec := doForm(t, a, beto, adminOnly(a, pay.RevisarFactura), "POST", cuenta+"/factura/revisar", ppv, url.Values{}, false); rec.Code != http.StatusSeeOther {
+		t.Fatalf("RevisarFactura = %d: %s", rec.Code, rec.Body.String())
+	}
+	if body := poPage("?cuenta=revisada"); !strings.Contains(body, "Revisado ante el SAT.") || !strings.Contains(body, "Cancelada ante el SAT: pide al proveedor la vigente.") {
+		t.Error("a factura cancelled later isn't shown as such")
+	}
+	if !strings.Contains(projectPage(), "está cancelada ante el SAT · Folio fiscal "+late) {
+		t.Error("the history lacks the cancellation")
+	}
+
+	// Without facturación nothing is checked, and it says why.
+	off := NewPayables(a.store, nil)
+	doForm(t, a, beto, adminOnly(a, off.RevisarFactura), "POST", cuenta+"/factura/revisar", ppv, url.Values{}, false)
+	if body := poPage(""); !strings.Contains(body, "No se revisó ante el SAT: la facturación está apagada en este servidor (no está configurada).") {
+		t.Error("an unchecked factura doesn't say why")
 	}
 }

@@ -224,6 +224,7 @@ func (h *PurchaseOrders) Page(w http.ResponseWriter, r *http.Request) {
 			"diferencia": "Diferencia aceptada.", "quitada": "Factura quitada. Ya puedes subir la correcta.",
 			"pago": "Pago al proveedor registrado.", "pago-eliminado": "Pago eliminado.",
 			"complemento-quitado": "Complemento quitado. Sus pagos vuelven a quedar sin complemento.",
+			"revisada": "Revisado ante el SAT.",
 		}[q.Get("cuenta")]
 		if q.Get("cuenta") == "complemento" {
 			page.SuccessMsg = complementResultText(q.Get("ligados"), q.Get("nuevos"))

@@ -262,6 +262,17 @@ Del XML se toman el folio fiscal, la fecha, el emisor, el subtotal, el IVA, las
 retenciones, el total, la moneda y si es PUE o PPD. No se captura nada a mano. Una factura
 ya registrada no se puede subir otra vez.
 
+Al subirla, la app la revisa ante el SAT (a través de Facturoporti):
+
+- **Cancelada** ante el SAT: no se puede subir. Pide al proveedor la vigente.
+- **Vigente**: lo dice junto a la fecha en que se revisó.
+- Si el SAT **todavía no la encuentra** (puede tardar unas horas en aparecer) o no se pudo
+  revisar, se guarda igual y aparece **Revisar de nuevo ante el SAT**.
+
+También revisa si el emisor está en la **lista negra del SAT (EFOS)**, la de empresas que
+facturan operaciones simuladas. Si aparece como presunto o definitivo, la app lo avisa en
+grande: sus facturas podrían no ser deducibles; confírmalo con el contador. No impide nada.
+
 La app avisa, sin impedir nada, si la factura no es para Cladex, si la emitió otro que no
 es el proveedor de la orden, o si está en otra moneda. Si su total no coincide con el de la
 orden de compra, dice *"La factura tiene una diferencia de $X contra la orden de compra"*:
@@ -299,11 +310,32 @@ el del mismo día). Si ese pago no estaba registrado, se registra con la fecha y
 del complemento. Las partes del complemento que pagan otras facturas no cuentan en esta
 cuenta; súbelo también en la cuenta de esas otras órdenes de compra.
 
+Un complemento **cancelado** ante el SAT no se puede subir. La columna **Ante el SAT** de
+la tabla dice si cada uno está vigente; si no se pudo revisar, tiene el botón **Revisar**.
+
 Un complemento subido por error se quita con **Quitar**, con el motivo: sus pagos vuelven
 a quedar sin complemento.
 
 Los administradores que lo pidan en [Mi cuenta](acceso.md#recibir-avisos) reciben un correo
-el día 5 de cada mes con los complementos que faltan.
+el día 5 de cada mes con los complementos que faltan, y otro cada día a las 9:00 con las
+cuentas que vencen en 5, 3 o 1 días, las que vencen ese día y las vencidas sin pagar.
+
+### Cuadre de costos
+
+En el proyecto, debajo de la tabla **Orden de compra al proveedor**, el **Cuadre de costos
+(sin IVA)** compara el **Costo registrado** (el de la cotización) con lo que suman las
+**Órdenes de compra** y las **Facturas de proveedores**. En QL se suman todos sus
+proveedores. La **Diferencia** es facturas menos costo registrado.
+
+- Mientras falte la factura de alguna orden, dice **Faltan facturas de proveedor** con el
+  proveedor y la orden, para que no parezca descuadre.
+- Una factura en dólares no se suma: aparece en **Pendiente de cuadrar a mano**.
+- La diferencia se marca como **descuadre** si alguna factura no coincide con su orden de
+  compra y nadie aceptó la diferencia (**Ignorar la diferencia**). Si todas coinciden, lo
+  que queda viene de las órdenes de compra contra la cotización (por ejemplo, centavos
+  por redondeo) y no se marca.
+
+Solo aparece cuando todas las órdenes confirmadas del proyecto tienen cuenta por pagar.
 
 ### La lista de cuentas por pagar
 

@@ -166,6 +166,8 @@ type SupplierFormPage struct {
 	InUseOrders []string
 	SuccessMsg string
 	History    []CustomerHistoryEntry
+	// EFOS is where the supplier's RFC stands on the SAT's lista de EFOS (#94 C).
+	EFOS store.EFOSCheck
 }
 
 func (p SupplierFormPage) title() string {
@@ -214,6 +216,14 @@ templ SupplierForm(p SupplierFormPage, user *NavUser) {
 			}
 		</div>
 		@Flash(p.SuccessMsg)
+		if p.ID != 0 {
+			<section id="lista-negra">
+				@efosNotice(p.EFOS, "Este proveedor")
+				<form method="post" action={ templ.URL("/proveedores/" + strconv.FormatInt(p.ID, 10) + "/revisar-efos") } class="stage-form">
+					<button type="submit">Revisar en la lista negra del SAT</button>
+				</form>
+			</section>
+		}
 		if len(p.InUse) > 0 || len(p.InUseOrders) > 0 {
 			<div class="notice warning" id="no-se-puede-eliminar" role="alert" tabindex="-1">
 				<p>
@@ -480,6 +490,7 @@ type SupplierDetailPage struct {
 	// Families are the names of the familias it supplies, labelled as in the form.
 	Families []string
 	History  []CustomerHistoryEntry
+	EFOS     store.EFOSCheck
 }
 
 func supplierAddress(s store.Supplier) string {
@@ -503,6 +514,7 @@ templ SupplierDetail(p SupplierDetailPage, user *NavUser) {
 			@HelpLink(HelpProveedores)
 		</div>
 		<p>Solo un administrador puede modificar o eliminar este proveedor.</p>
+		@efosNotice(p.EFOS, "Este proveedor")
 		<dl class="quote-info">
 			<dt>Estado</dt>
 			<dd>

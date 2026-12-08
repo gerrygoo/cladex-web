@@ -27,6 +27,9 @@ const (
 	// AvisoComplementoProveedor is the monthly email, on day 5, of the payments to
 	// suppliers whose complemento de pago hasn't been uploaded (#94 B).
 	AvisoComplementoProveedor = "complemento_proveedor"
+	// AvisoVencimientoProveedor is the daily email of the cuentas por pagar about to fall
+	// due or overdue (#94 C).
+	AvisoVencimientoProveedor = "vencimiento_proveedor"
 )
 
 // AvisoOCJobKind is the job ReceiveOC queues, in its own transaction, when a proyecto's
@@ -70,6 +73,8 @@ var AvisoKinds = []AvisoKind{
 		"El primer día hábil de cada mes a las 9:00: los proyectos perdidos el mes anterior, con su cliente, su valor sin IVA y el motivo.", false},
 	{AvisoComplementoProveedor, "Complementos de pago de proveedores pendientes",
 		"El día 5 de cada mes a las 9:00, si hay pagos a proveedores con factura PPD de meses anteriores que todavía no tienen su complemento de pago.", true},
+	{AvisoVencimientoProveedor, "Vencimientos de cuentas por pagar",
+		"Cada día a las 9:00, si hay cuentas por pagar que vencen en 5, 3 o 1 días, que vencen ese día, o que ya vencieron sin pagarse.", true},
 }
 
 // IsAvisoKind reports whether kind is one of AvisoKinds.

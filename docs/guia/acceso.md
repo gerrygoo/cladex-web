@@ -73,6 +73,11 @@ Los avisos que hay:
     complemento de pago (se sube en la cuenta por pagar de la orden de compra), con el
     proveedor, la orden de compra, el proyecto, el monto y el enlace. Si no falta ninguno,
     no llega nada.
+  - **Vencimientos de cuentas por pagar**: cada día a las 9:00, un correo con las cuentas
+    por pagar que vencen en 5, 3 o 1 días, las que vencen ese día y las que ya vencieron
+    sin pagarse (esas, cada día hasta que se registre el pago), con el proveedor, la orden
+    de compra, el proyecto, el saldo y su moneda, y el enlace. Si no hay ninguna, no llega
+    nada.
 
 Los fines de semana no se mandan avisos de seguimiento. Los de un proyecto se detienen en
 cuanto alguien registra un comentario o una nueva fecha de seguimiento, o el proyecto deja

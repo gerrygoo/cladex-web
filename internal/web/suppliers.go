@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gerrygoo/cladex-web/internal/facturacion"
 	"github.com/gerrygoo/cladex-web/internal/store"
 	"github.com/gerrygoo/cladex-web/internal/views"
 )
@@ -19,6 +20,8 @@ import (
 // read-only, never its bank data.
 type Suppliers struct {
 	store *store.Store
+	// fact checks a supplier's RFC on the SAT's lista de EFOS (#94 C); nil skips it.
+	fact *facturacion.Service
 }
 
 func NewSuppliers(s *store.Store) *Suppliers {
@@ -321,6 +324,10 @@ func (sp *Suppliers) Create(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, err)
 		return
 	}
+	if err := sp.checkEFOS(ctx, form.RFC); err != nil {
+		serverError(w, r, err)
+		return
+	}
 	http.Redirect(w, r, fmt.Sprintf("/proveedores/%d?guardado=1", id), http.StatusSeeOther)
 }
 
@@ -363,6 +370,11 @@ func (sp *Suppliers) Page(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, err)
 		return
 	}
+	efos, err := sp.store.SupplierEFOS(ctx, sup.ID)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
 	if !admin {
 		var families []string
 		for _, o := range options {
@@ -371,12 +383,12 @@ func (sp *Suppliers) Page(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		user, _ := UserFromContext(ctx)
-		views.SupplierDetail(views.SupplierDetailPage{Supplier: *sup, Families: families, History: history}, navUserView(user)).Render(ctx, w)
+		views.SupplierDetail(views.SupplierDetailPage{Supplier: *sup, Families: families, History: history, EFOS: efos}, navUserView(user)).Render(ctx, w)
 		return
 	}
 	page := views.SupplierFormPage{
 		ID: sup.ID, Values: withBlankContacts(supplierToValues(*sup)), Families: options,
-		SavedName: sup.Name, Inactive: sup.Inactive, History: history,
+		SavedName: sup.Name, Inactive: sup.Inactive, History: history, EFOS: efos,
 	}
 	switch r.URL.Query().Get("guardado") {
 	case "1":
@@ -385,6 +397,8 @@ func (sp *Suppliers) Page(w http.ResponseWriter, r *http.Request) {
 		page.SuccessMsg = "Proveedor marcado como inactivo."
 	case "activo":
 		page.SuccessMsg = "Proveedor reactivado."
+	case "efos":
+		page.SuccessMsg = "Revisado en la lista negra del SAT."
 	}
 	status := http.StatusOK
 	if r.URL.Query().Get("eliminar") == "bloqueado" {
@@ -447,6 +461,12 @@ func (sp *Suppliers) Update(w http.ResponseWriter, r *http.Request) {
 		}
 		serverError(w, r, err)
 		return
+	}
+	if !strings.EqualFold(updated.RFC, sup.RFC) {
+		if err := sp.checkEFOS(ctx, updated.RFC); err != nil {
+			serverError(w, r, err)
+			return
+		}
 	}
 	http.Redirect(w, r, fmt.Sprintf("/proveedores/%d?guardado=1", sup.ID), http.StatusSeeOther)
 }
@@ -703,4 +723,27 @@ func supplierFieldText(column string, v any) string {
 		return satText(store.TaxRegimes, text)
 	}
 	return text
+}
+
+// checkEFOS looks rfc up on the SAT's lista de EFOS and keeps the result on the suppliers
+// with that RFC. Without facturación wired in, it does nothing.
+func (sp *Suppliers) checkEFOS(ctx context.Context, rfc string) error {
+	if sp.fact == nil {
+		return nil
+	}
+	return sp.store.SetSupplierEFOS(ctx, rfc, sp.fact.EFOS(ctx, rfc))
+}
+
+// RevisarEFOS handles POST /proveedores/{id}/revisar-efos (admin): looks the supplier's
+// RFC up on the SAT's lista de EFOS again.
+func (sp *Suppliers) RevisarEFOS(w http.ResponseWriter, r *http.Request) {
+	sup := sp.loadSupplier(w, r)
+	if sup == nil {
+		return
+	}
+	if err := sp.checkEFOS(r.Context(), sup.RFC); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	http.Redirect(w, r, fmt.Sprintf("/proveedores/%d?guardado=efos#lista-negra", sup.ID), http.StatusSeeOther)
 }

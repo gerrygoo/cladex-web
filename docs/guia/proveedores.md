@@ -22,6 +22,12 @@ Un vendedor hace clic en **Ver** para abrir la ficha del proveedor: sus datos fi
 familias, condiciones comerciales, notas, contactos (con quién **Recibe O.C.**) y su
 historial. Solo un administrador puede modificarlo.
 
+La ficha también dice si el RFC del proveedor está en la **lista negra del SAT (EFOS)**, la
+de empresas que facturan operaciones simuladas. Si aparece como presunto o definitivo, lo
+avisa en grande: sus facturas podrían no ser deducibles; confírmalo con el contador antes
+de comprarle. Se revisa al darlo de alta, al cambiarle el RFC y al subir una factura suya;
+un administrador puede revisarlo de nuevo con **Revisar en la lista negra del SAT**.
+
 :::admin
 ## Dar de alta un proveedor
 

@@ -54,12 +54,13 @@ func NewMux(build Build, staticFS fs.FS, guide *guia.Guide, db *store.Store, coo
 	products := NewProducts(db)
 	customers := NewCustomers(db)
 	suppliers := NewSuppliers(db)
+	suppliers.fact = fact
 	quotes := NewQuotes(db, logger)
 	quotes.watermark = build.Env.Watermark()
 	projects := NewProjects(db)
 	projects.fact = fact
 	purchaseOrders := NewPurchaseOrders(db)
-	payables := NewPayables(db)
+	payables := NewPayables(db, fact)
 	purchaseOrders.watermark = build.Env.Watermark()
 	facturas := NewFacturas(db, fact, logger)
 	users := NewUsers(db)
@@ -132,6 +133,7 @@ func NewMux(build Build, staticFS fs.FS, guide *guia.Guide, db *store.Store, coo
 	mux.Handle("POST /proveedores/{id}/eliminar", admin(suppliers.Delete))
 	mux.Handle("POST /proveedores/{id}/inactivar", admin(suppliers.SetInactive(true)))
 	mux.Handle("POST /proveedores/{id}/reactivar", admin(suppliers.SetInactive(false)))
+	mux.Handle("POST /proveedores/{id}/revisar-efos", admin(suppliers.RevisarEFOS))
 
 	mux.Handle("GET /cotizaciones", authed(quotes.List))
 	mux.Handle("GET /cotizaciones/nueva", authed(quotes.NewPage))
@@ -217,6 +219,8 @@ func NewMux(build Build, staticFS fs.FS, guide *guia.Guide, db *store.Store, coo
 	mux.Handle("GET /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/pagos/{pago}/comprobante", admin(payables.Archivo))
 	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/complementos", admin(payables.Complemento))
 	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/complementos/{comp}/quitar", admin(payables.QuitarComplemento))
+	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/complementos/{comp}/revisar", admin(payables.RevisarComplemento))
+	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/factura/revisar", admin(payables.RevisarFactura))
 	mux.Handle("GET /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/complementos/{comp}/{tipo}", admin(payables.Archivo))
 
 	mux.Handle("GET /facturas", authed(facturas.List))

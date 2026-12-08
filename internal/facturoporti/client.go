@@ -230,6 +230,83 @@ func (c *Client) Status(ctx context.Context, uuid, rfcEmisor, rfcReceptor string
 	return res
 }
 
+// EFOS statuses: where an RFC stands on the SAT's lista de EFOS (artículo 69-B, empresas
+// que facturan operaciones simuladas). Presunto and Definitivo are the ones to worry
+// about; Desvirtuado and SentenciaFavorable cleared themselves. NotListed is an RFC on no
+// list.
+const (
+	EFOSNotListed          = ""
+	EFOSPresunto           = "presunto"
+	EFOSDefinitivo         = "definitivo"
+	EFOSDesvirtuado        = "desvirtuado"
+	EFOSSentenciaFavorable = "sentencia_favorable"
+)
+
+// EFOSResult is where an RFC stands on the lista de EFOS.
+type EFOSResult struct {
+	Outcome Outcome // Done when Facturoporti answered in a shape we understand
+	Status  string  // one of the EFOS* statuses
+	Message string
+	Raw     string
+}
+
+// EFOS asks Facturoporti whether rfc is on the SAT's lista de EFOS (POST /validar/efos,
+// documented only by its schema, 2025-05: an array of EfosRespuesta, one per RFC found).
+// The status is the latest stage whose publication fields are filled in. An answer in any
+// other shape is Unknown, never "not on the list".
+func (c *Client) EFOS(ctx context.Context, rfc string) EFOSResult {
+	rfc = strings.ToUpper(strings.TrimSpace(rfc))
+	body, _ := json.Marshal([]map[string]string{{"rfc": rfc}})
+	status, resp, err := c.post(ctx, "/validar/efos", body)
+	if hr, done := classifyHTTP(status, resp, err); done {
+		return EFOSResult{Outcome: hr.outcome, Message: hr.message, Raw: hr.raw}
+	}
+	return parseEFOS(rfc, resp)
+}
+
+// parseEFOS reads /validar/efos's answer for rfc.
+func parseEFOS(rfc string, resp []byte) EFOSResult {
+	res := EFOSResult{Raw: truncate(string(resp))}
+	var items []map[string]any
+	if err := json.Unmarshal(resp, &items); err != nil {
+		res.Outcome, res.Message = Unknown, "respuesta de Facturoporti que no se entiende"
+		return res
+	}
+	filled := func(item map[string]any, keys ...string) bool {
+		for _, k := range keys {
+			for name, v := range item {
+				if strings.EqualFold(name, k) {
+					if s, ok := v.(string); ok && strings.TrimSpace(s) != "" {
+						return true
+					}
+				}
+			}
+		}
+		return false
+	}
+	res.Outcome = Done
+	for _, item := range items {
+		if r, _ := item["rfc"].(string); !strings.EqualFold(strings.TrimSpace(r), rfc) {
+			continue
+		}
+		switch {
+		case filled(item, "publicacion_DOF_Sentencia_Favorable", "publicacion_Pagina_SAT_Sentencia_Favorable", "numero_Fecha_Oficio_Global_Sentencia_Favorable"):
+			res.Status = EFOSSentenciaFavorable
+		case filled(item, "publicacion_DOF_Definitivos", "publicacion_Pagina_SAT_Definitivos", "numero_Fecha_Oficio_Global_Definitivos"):
+			res.Status = EFOSDefinitivo
+		case filled(item, "publicacion_DOF_Desvirtuados", "publicacion_Pagina_SAT_Desvirtuados", "numero_Fecha_Oficio_Global_Contribuyentes_Desvirtuaron"):
+			res.Status = EFOSDesvirtuado
+		case filled(item, "publicacion_DOF_Presuntos", "publicacion_Pagina_SAT_Presuntos", "numero_Fecha_Oficio_Global_Presuncion"):
+			res.Status = EFOSPresunto
+		default:
+			// Found, but with none of the fields we know: say we couldn't tell.
+			res.Outcome, res.Message = Unknown, "Facturoporti encontró el RFC pero no dice en qué situación está"
+		}
+		return res
+	}
+	return res
+}
+
 func (c *Client) post(ctx context.Context, path string, body []byte) (int, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+path, bytes.NewReader(body))
 	if err != nil {
