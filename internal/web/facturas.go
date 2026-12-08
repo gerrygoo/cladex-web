@@ -56,6 +56,27 @@ func (f *Facturas) List(w http.ResponseWriter, r *http.Request) {
 	views.FacturasPage(views.Billing{Rows: rows, Today: today(r)}, lv, customers, owners, navUserView(user)).Render(ctx, w)
 }
 
+// CuentasPorCobrar handles GET /cuentas-por-cobrar (#93, admins): the invoiced proyectos
+// the client still owes on, sortable and filterable like Facturas.
+func (f *Facturas) CuentasPorCobrar(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	sortCol, dir := sortParams(r)
+	filters := filterParams(r)
+	rows, err := f.store.ListReceivables(ctx, sortCol, dir, filters)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	customers, owners, err := f.store.ProjectFilterChoices(ctx)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	user, _ := UserFromContext(ctx)
+	lv := views.ListView{Base: "/cuentas-por-cobrar", Sort: sortCol, Dir: dir, Filters: filters}
+	views.ReceivablesPage(views.Receivables{Rows: rows, Today: today(r)}, lv, customers, owners, navUserView(user)).Render(ctx, w)
+}
+
 func (f *Facturas) load(w http.ResponseWriter, r *http.Request) *store.Comprobante {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {

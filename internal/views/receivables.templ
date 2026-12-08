@@ -1,0 +1,93 @@
+package views
+
+import "github.com/gerrygoo/cladex-web/internal/store"
+
+// ReceivablesPage is Cuentas por cobrar (#93, admins): every invoiced proyecto the client
+// still owes on, overdue ones first, with the totals in pesos and in dólares, never
+// converted.
+templ ReceivablesPage(rv Receivables, lv ListView, customers, owners []string, user *NavUser) {
+	@Layout("Cuentas por cobrar", user) {
+		<div class="page-title">
+			<h1>Cuentas por cobrar</h1>
+			@HelpLink(HelpCuentasPorCobrar)
+		</div>
+		<p>Los proyectos facturados que el cliente todavía no termina de pagar. Para registrar un pago, abre su Cobro.</p>
+		@listActiveFilters(lv)
+		if len(rv.Rows) == 0 {
+			if lv.HasFilters() {
+				<p>Ninguna cuenta coincide con el filtro.</p>
+			} else {
+				<p>Ningún cliente nos debe: no hay proyectos facturados con saldo pendiente.</p>
+			}
+		} else {
+			<div class="table-scroll">
+				<table class="forecast-table">
+					<thead>
+						<tr>
+							@sortHeader(lv, "No. de proyecto", "folio", false)
+							@columnHeader(lv, "Cliente", "cliente", choiceFilter(customers))
+							@columnHeader(lv, "Vendedor", "vendedor", choiceFilter(owners))
+							@sortHeader(lv, "Factura", "fecha_factura", false)
+							@columnHeader(lv, "Moneda", "moneda", receivableCurrencyFilter)
+							@sortHeader(lv, "Total", "total", true)
+							@sortHeader(lv, "Pagado", "pagado", true)
+							@sortHeader(lv, "Saldo", "saldo", true)
+							@sortHeader(lv, "Vencimiento", "vencimiento", false)
+							@columnHeader(lv, "Estado", "estado", receivableStateFilter)
+							<th scope="col">Cobro</th>
+						</tr>
+					</thead>
+					<tbody data-announce={ countAnnouncement(len(rv.Rows), "cuenta", "cuentas") }>
+						for _, r := range rv.Rows {
+							<tr id={ "p-" + r.Folio }>
+								<th scope="row"><a href={ templ.URL(projectPath(r.Folio)) }>{ r.Label() }</a></th>
+								<td class="customer">{ r.CustomerName }</td>
+								<td>{ r.UserName }</td>
+								<td>
+									if r.FacturaID != 0 {
+										<a href={ templ.URL(facturaPath(r.FacturaID)) }>{ orDash(r.FacturaFolio) }</a>
+									} else {
+										{ orDash(r.FacturaFolio) }
+									}
+									if r.InvoicedOn != "" {
+										<br/>
+										<small>{ dateText(r.InvoicedOn) }</small>
+									}
+								</td>
+								<td>{ r.Currency }</td>
+								<td class="num">{ r.Total.String() }</td>
+								<td class="num">{ r.States.Paid.String() }</td>
+								<td class="num">{ payableAmount(r.Balance(), r.Currency) }</td>
+								<td>
+									{ receivableDueText(r) }
+									<br/>
+									<small>{ receivableTermsText(r) }</small>
+								</td>
+								<td>
+									if r.State == store.ReceivableVencido {
+										<strong class="overdue">{ ReceivableStateText(r, rv.Today) }</strong>
+									} else {
+										{ ReceivableStateText(r, rv.Today) }
+									}
+								</td>
+								<td><a href={ templ.URL(projectPath(r.Folio) + "#cobro") }>Ver cobro<span class="visually-hidden">{ " de " + r.Folio }</span></a></td>
+							</tr>
+						}
+					</tbody>
+					<tfoot>
+						for _, t := range rv.Totals() {
+							<tr>
+								<th scope="row" colspan="5">{ "Total en " + t.Moneda }</th>
+								<td class="num">{ t.Total.String() }</td>
+								<td class="num">{ t.Paid.String() }</td>
+								<td class="num">{ payableAmount(t.Saldo, t.Moneda) }</td>
+								<td colspan="3"></td>
+							</tr>
+						}
+					</tfoot>
+				</table>
+			</div>
+			<p><small>Importes con IVA, en la moneda de cada factura. Los dólares no se convierten a pesos: cada moneda tiene su propio total.</small></p>
+		}
+	}
+}

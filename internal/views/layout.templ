@@ -77,6 +77,7 @@ templ Layout(title string, user *NavUser) {
 									<li><a href="/pronostico">Pronóstico</a></li>
 									<li><a href="/facturas">Facturas</a></li>
 									if user.IsAdmin {
+										<li><a href="/cuentas-por-cobrar">Cuentas por cobrar</a></li>
 										<li><a href="/cuentas-por-pagar">Cuentas por pagar</a></li>
 									}
 								</ul>

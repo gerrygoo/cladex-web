@@ -39,6 +39,35 @@ facturados, cada grupo del más antiguo al más reciente. Como en el Pronóstico
 un encabezado para ordenar y usa el embudo de **Estado de facturación**, **Condiciones de pago**, **Cliente** o
 **Vendedor** para filtrar. Para facturar, abre el proyecto desde su número.
 
+:::admin
+## Cuentas por cobrar
+
+**Proyectos → Cuentas por cobrar** (solo administradores) junta todo lo que nos deben los
+clientes: cada proyecto **facturado** que todavía tiene **saldo** en su Cobro. Al registrar
+el último pago, el proyecto sale de la lista.
+
+Por cada proyecto se ven su número (con su nombre), el cliente, el vendedor, la factura (su
+folio y su fecha), la **moneda** (MXN o USD) y, en esa moneda, el **total** con IVA, lo
+**pagado** y el **saldo**. También su **vencimiento**: la fecha de la factura más los días de
+crédito del proyecto (ver [Condiciones de
+pago](proyectos.md#condiciones-de-pago-contado-o-crédito)). Un proyecto de **Contado** no
+tiene vencimiento.
+
+El **Estado** de cada cuenta:
+
+- **Vencido**: desde el día siguiente al vencimiento, con los días de atraso.
+- **Por vencer**: vence en 7 días o menos (*vence hoy*, *vence mañana*, *en 5 días*).
+- **Al corriente**: falta más de una semana para su vencimiento, o es de Contado.
+
+Primero salen los vencidos y luego el resto, del vencimiento más cercano al más lejano. Haz
+clic en un encabezado para ordenar y usa el embudo de **Cliente**, **Vendedor**, **Moneda** o
+**Estado** para filtrar. **Ver cobro** abre el Cobro del proyecto para registrar un pago.
+
+Abajo hay un **total por moneda**: uno en pesos y otro en dólares. La app **no convierte**
+dólares a pesos; si necesitas el total en pesos, haz la conversión con el tipo de cambio del
+día por fuera.
+:::
+
 ## Antes de facturar
 
 Una sola vez, en **Configuración del sistema** (administradores):

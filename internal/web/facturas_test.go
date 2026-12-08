@@ -1086,3 +1086,69 @@ func TestFacturaDraftChecks(t *testing.T) {
 		t.Errorf("problems without uso = %q", problems)
 	}
 }
+
+// Cuentas por cobrar (#93): an invoiced proyecto with saldo is listed with its factura,
+// moneda, saldo and a link to its Cobro, until it is paid; only admins see it. Backs
+// docs/guia/facturas.md#cuentas-por-cobrar.
+func TestCuentasPorCobrar(t *testing.T) {
+	a := newTestAuth(t)
+	ctx := context.Background()
+	admin := createTestUser(t, a, "gerry", "admin", "hunter2")
+	vendedor := createTestUser(t, a, "emilio", "vendedor", "hunter2")
+	svc, _ := testFacturacion(t, a, admin)
+	f := NewFacturas(a.store, svc, nil)
+	list := func(query string) string {
+		t.Helper()
+		rec := doForm(t, a, admin, adminOnly(a, f.CuentasPorCobrar), "GET", "/cuentas-por-cobrar?"+query, nil, nil, false)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET = %d", rec.Code)
+		}
+		return rec.Body.String()
+	}
+	if rec := doForm(t, a, vendedor, adminOnly(a, f.CuentasPorCobrar), "GET", "/cuentas-por-cobrar", nil, nil, false); rec.Code != http.StatusForbidden {
+		t.Errorf("vendedor = %d, want 403", rec.Code)
+	}
+	if body := list(""); !strings.Contains(body, "Ningún cliente nos debe") {
+		t.Error("empty list doesn't say so")
+	}
+
+	folio := facturaFixture(t, a, admin)
+	project, _ := a.store.ProjectByFolio(ctx, folio)
+	if err := a.store.SetCreditTerms(ctx, project.ID, admin, 30); err != nil {
+		t.Fatal(err)
+	}
+	if body := list(""); strings.Contains(body, `id="p-`+folio+`"`) {
+		t.Error("a proyecto not invoiced is listed")
+	}
+	recordTestFactura(t, a, admin, folio, "PPD")
+	body := list("")
+	for _, want := range []string{`id="p-` + folio + `"`, "A-153", "12/11/2026", "MXN", "12/12/2026", "Crédito 30 días",
+		`href="/proyectos/` + folio + `#cobro"`, "Ver cobro", "Total en MXN"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("list missing %q", want)
+		}
+	}
+	if strings.Contains(body, "Total en USD") {
+		t.Error("a USD total with no USD cuenta")
+	}
+	if body := list("f.moneda=USD"); strings.Contains(body, `id="p-`+folio+`"`) || !strings.Contains(body, "Ninguna cuenta coincide con el filtro.") {
+		t.Error("the USD filter shows a MXN cuenta")
+	}
+	// Its state depends on today (due 12/12/2026); the filter for it finds it.
+	rows, err := a.store.ListReceivables(ctx, "", "", nil)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("ListReceivables = %d, %v", len(rows), err)
+	}
+	if body := list("f.estado=" + rows[0].State + "&sort=saldo&dir=desc"); !strings.Contains(body, `id="p-`+folio+`"`) ||
+		!strings.Contains(body, views.ReceivableStateText(rows[0], time.Now().In(store.LocationFromContext(ctx)).Format("2006-01-02"))) {
+		t.Errorf("the %s filter hides its cuenta, or its state isn't shown", rows[0].State)
+	}
+
+	project, _ = a.store.ProjectByFolio(ctx, folio)
+	if err := a.store.RecordPayment(ctx, project.ID, admin, project.Total, "2026-12-01", "03", nil); err != nil {
+		t.Fatal(err)
+	}
+	if body := list(""); strings.Contains(body, `id="p-`+folio+`"`) {
+		t.Error("a paid proyecto is still listed")
+	}
+}

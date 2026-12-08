@@ -116,6 +116,7 @@ var appRoutes = []route{
 	{"POST", "/cotizaciones/QL0001/proveedor/1/eliminar", false},
 	{"POST", "/proyectos/QL0001/proveedor", false},
 	{"GET", "/cuentas-por-pagar", true},
+	{"GET", "/cuentas-por-cobrar", true},
 	{"POST", "/proyectos/QA0001/ordenes-de-compra/1/cuenta/condiciones", true},
 	{"POST", "/proyectos/QA0001/ordenes-de-compra/1/cuenta/factura", true},
 	{"POST", "/proyectos/QA0001/ordenes-de-compra/1/cuenta/factura/ignorar", true},
