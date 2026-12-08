@@ -214,3 +214,34 @@ func TestMigration0056(t *testing.T) {
 		t.Errorf("a proyecto from before has credit: %+v, %v", p, err)
 	}
 }
+
+// #92: a factura validated (lista) or rejected carries the old terms in its frozen
+// request, so changing the credit sends it back to borrador.
+func TestCreditTermsResetValidatedFactura(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	q, user := projectFixture(t, s)
+	project := *q.ProjectID
+	if err := s.ReceiveOC(ctx, project, user, testOC, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	insert := func(status string) int64 {
+		t.Helper()
+		var id int64
+		if err := s.db.QueryRowContext(ctx, `INSERT INTO comprobantes (tipo, project_id, quote_id, status, metodo_pago, total, request, request_sha256, created_by)
+			VALUES ('factura', ?, ?, ?, 'PPD', 100, '{}', 'abc', ?) RETURNING id`, project, q.ID, status, user).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	lista := insert(CompLista)
+	if err := s.SetCreditTerms(ctx, project, user, 30); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := s.ComprobanteByID(ctx, lista); c.Status != CompBorrador || c.Request != "" || c.CreditDays != 30 {
+		t.Errorf("lista after the change: %s, request %q, %d days", c.Status, c.Request, c.CreditDays)
+	}
+	if got := CleanCondiciones("  2%  de descuento\n| pagando en 10 días "); got != "2% de descuento pagando en 10 días" {
+		t.Errorf("CleanCondiciones = %q", got)
+	}
+}

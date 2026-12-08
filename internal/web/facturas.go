@@ -220,6 +220,14 @@ func draftEdit(r *http.Request, c *store.Comprobante) (store.DraftEdit, string) 
 		FormaPago:  r.FormValue("forma_pago"),
 		Recipients: facturacion.NormalizeRecipients(r.FormValue("recipients")),
 		PagoFecha:  strings.TrimSpace(r.FormValue("pago_fecha")),
+		// A factura's condiciones comerciales (#92); a pago has none.
+		CondicionesComerciales: c.CondicionesComerciales,
+	}
+	if c.Tipo == store.TipoFactura {
+		e.CondicionesComerciales = store.CleanCondiciones(r.FormValue("condiciones"))
+		if utf8.RuneCountInString(e.CondicionesComerciales) > store.MaxCondicionesComerciales {
+			return e, fmt.Sprintf("Las condiciones comerciales pueden tener hasta %d caracteres.", store.MaxCondicionesComerciales)
+		}
 	}
 	if c.Tipo == store.TipoPago && c.PaymentID != 0 { // the payment's day, from Cobro (#83)
 		e.PagoFecha = c.PagoFecha
@@ -277,6 +285,28 @@ func (f *Facturas) save(w http.ResponseWriter, r *http.Request, c *store.Comprob
 		return false
 	}
 	user, _ := UserFromContext(r.Context())
+	// A P.P.D. factura's form carries the proyecto's días de crédito (#92): changed
+	// there, they change on the proyecto, with its line in the historial.
+	if _, ok := r.Form["dias_credito"]; ok && c.Tipo == store.TipoFactura && e.MetodoPago == "PPD" {
+		days, ok := creditDaysInput(r.FormValue("dias_credito"))
+		if !ok {
+			f.render(w, r, c, "", "Escribe los días de crédito: un número entero de 1 a "+strconv.Itoa(store.MaxCreditDays)+", o déjalo vacío si es de contado.", http.StatusUnprocessableEntity)
+			return false
+		}
+		if days != c.CreditDays {
+			switch err := f.store.SetCreditTerms(r.Context(), c.ProjectID, user.ID, days); {
+			case errors.Is(err, store.ErrProjectPaid):
+				f.render(w, r, c, "", "El proyecto ya está Pagado: sus días de crédito ya no se pueden cambiar.", http.StatusConflict)
+				return false
+			case errors.Is(err, store.ErrBadTransition):
+				f.render(w, r, c, "", "Los días de crédito solo se cambian en un proyecto En curso.", http.StatusConflict)
+				return false
+			case err != nil:
+				serverError(w, r, err)
+				return false
+			}
+		}
+	}
 	if err := f.store.UpdateDraft(r.Context(), c.ID, user.ID, e); err != nil {
 		f.stateError(w, r, c.ID, err)
 		return false
@@ -605,6 +635,11 @@ func (f *Facturas) Manual(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	days, ok := creditDaysInput(r.FormValue("dias_credito"))
+	if !ok {
+		http.Error(w, creditDaysMsg+", o déjalo vacío si es de contado", http.StatusBadRequest)
+		return
+	}
 	user, _ := UserFromContext(ctx)
 	id, err := f.store.RecordManualFactura(ctx, project.ID, user.ID, m)
 	var me *store.ManualError
@@ -618,6 +653,20 @@ func (f *Facturas) Manual(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		serverError(w, r, err)
 		return
+	}
+	// A P.P.D. factura takes the días de crédito its form came with (#92).
+	if _, sent := r.MultipartForm.Value["dias_credito"]; sent && days != project.CreditDays {
+		c, err := f.store.ComprobanteByID(ctx, id)
+		if err != nil {
+			serverError(w, r, err)
+			return
+		}
+		if c != nil && c.MetodoPago == "PPD" {
+			if err := f.store.SetCreditTerms(ctx, project.ID, user.ID, days); err != nil && !errors.Is(err, store.ErrProjectPaid) {
+				serverError(w, r, err)
+				return
+			}
+		}
 	}
 	http.Redirect(w, r, facturaURL(id, "registrada"), http.StatusSeeOther)
 }

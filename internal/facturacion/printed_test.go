@@ -64,8 +64,13 @@ func TestPrintedSandboxFactura(t *testing.T) {
 // the same partidas and totals the stamped one will have, marked as a preview.
 func TestPreviewDocument(t *testing.T) {
 	c := testFactura()
+	c.CreditDays, c.CondicionesComerciales = 30, "2% de descuento pagando en 10 días."
 	when := time.Date(2026, 11, 17, 18, 0, 0, 0, time.UTC)
 	doc := previewDocument(BuildRequest(c, nil, testEmisor, "TF", 7, when))
+	// #92: printed under the total.
+	if want := "Condiciones de crédito: 30 días naturales a partir de la fecha de emisión (Vencimiento: 17/12/2026). 2% de descuento pagando en 10 días."; doc.Condiciones != want {
+		t.Errorf("Condiciones = %q, want %q", doc.Condiciones, want)
+	}
 	if !doc.Draft || doc.SerieFolio != "TF-7" || doc.UUID != "se asigna al timbrar" || len(doc.Conceptos) != 3 ||
 		doc.Conceptos[2].Cantidad != "607.800" || doc.Conceptos[2].Unidad != "KGM Kilogramo" || doc.Conceptos[2].Importe != "$123,811.11" ||
 		doc.Totals[0][1] != "$176,427.16" || doc.Totals[1][1] != "$28,228.35" || doc.Totals[2][1] != "$204,655.51" ||

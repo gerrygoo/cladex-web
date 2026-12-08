@@ -46,6 +46,7 @@ type Encabezado struct {
 	Folio             string
 	MetodoPago        string      `json:",omitempty"`
 	FormaPago         string      `json:",omitempty"`
+	CondicionesPago   string      `json:",omitempty"` // the CFDI's CondicionesDePago
 	Moneda            string      `json:",omitempty"`
 	TipoCambio        json.Number `json:",omitempty"`
 	LugarExpedicion   string

@@ -66,6 +66,8 @@ func TestSandboxFacturaYPago(t *testing.T) {
 	folio := time.Now().Unix() % 1_000_000
 
 	f := testFactura()
+	// #92: the credit terms and a note go in CondicionesDePago.
+	f.CreditDays, f.CondicionesComerciales = 30, "2% de descuento pagando en 10 días."
 	body, _ := facturoporti.Marshal(BuildRequest(f, nil, testEmisor, "TF", folio, time.Now()))
 	r := client.Stamp(ctx, body)
 	if r.Outcome != facturoporti.Done {
@@ -74,6 +76,9 @@ func TestSandboxFacturaYPago(t *testing.T) {
 	t.Logf("factura %s", r.UUID)
 	if !strings.Contains(r.XML, `Total="`+facturoporti.Dec(int64(f.Total), 2).String()+`"`) {
 		t.Errorf("stamped total differs from ours (%s): %s", f.Total, r.XML)
+	}
+	if !strings.Contains(r.XML, `CondicionesDePago="Condiciones de crédito: 30 días naturales`) {
+		t.Errorf("stamped XML has no CondicionesDePago: %s", r.XML)
 	}
 	f.Status, f.UUID, f.Serie, f.Folio = store.CompTimbrada, r.UUID, "TF", folio
 

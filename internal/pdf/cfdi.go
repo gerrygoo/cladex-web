@@ -22,6 +22,7 @@ type CFDIDocument struct {
 	Receptor     []string
 	Details      [][2]string // label, value: método/forma de pago, moneda, uso de CFDI…
 	Relacionados string      // "04 - Sustitución de los CFDI previos: <uuid>"
+	Condiciones  string      // the CFDI's CondicionesDePago (#92), printed under the total
 	Conceptos    []CFDIConcepto
 	Totals       [][2]string // Subtotal, IVA 16%, Total; the last one is printed bold
 	Pagos        []CFDIPago
@@ -109,11 +110,11 @@ func buildCFDITypst(doc CFDIDocument) (string, error) {
 	}
 	lets := map[string]string{
 		"title": doc.Title, "seriefolio": doc.SerieFolio, "fecha": doc.Fecha, "uuid": doc.UUID, "tipo": doc.TipoLabel,
-		"relacionados": doc.Relacionados, "letra": doc.TotalLetra,
+		"relacionados": doc.Relacionados, "letra": doc.TotalLetra, "condiciones": doc.Condiciones,
 		"sellocfd": breakable(doc.SelloCFD), "sellosat": breakable(doc.SelloSAT), "cadena": breakable(doc.CadenaOriginal),
 		"nocert": doc.NoCertificado, "nocertsat": doc.NoCertificadoSAT, "fechatimbrado": doc.FechaTimbrado, "pac": doc.RfcProvCertif,
 	}
-	for _, k := range []string{"title", "seriefolio", "fecha", "uuid", "tipo", "relacionados", "letra", "sellocfd", "sellosat", "cadena", "nocert", "nocertsat", "fechatimbrado", "pac"} {
+	for _, k := range []string{"title", "seriefolio", "fecha", "uuid", "tipo", "relacionados", "letra", "condiciones", "sellocfd", "sellosat", "cadena", "nocert", "nocertsat", "fechatimbrado", "pac"} {
 		fmt.Fprintf(&b, "#let %s = %s\n", k, typstStringLiteral(lets[k]))
 	}
 	fmt.Fprintf(&b, "#let emisor = %s\n#let receptor = %s\n", typstList(doc.Emisor), typstList(doc.Receptor))
@@ -186,6 +187,10 @@ func buildCFDITypst(doc CFDIDocument) (string, error) {
     ..totals.enumerate().map(((i, kv)) => if i == totals.len() - 1 { ([*#kv.at(0)*], [*#kv.at(1)*]) } else { ([#kv.at(0)], [#kv.at(1)]) }).flatten())
 ]
 #if letra != "" [ #align(right)[#emph(letra)] ]
+#if condiciones != "" [
+  #v(0.2cm)
+  *Condiciones de pago:* #condiciones
+]
 #v(0.4cm)
 `)
 	if doc.Draft {

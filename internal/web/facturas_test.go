@@ -1152,3 +1152,118 @@ func TestCuentasPorCobrar(t *testing.T) {
 		t.Error("a paid proyecto is still listed")
 	}
 }
+
+// #92: a P.P.D. factura's draft carries the proyecto's días de crédito and its
+// condiciones comerciales, which go in the CFDI's CondicionesDePago; a factura recorded
+// by hand takes días de crédito too.
+func TestFacturaCreditAndCondiciones(t *testing.T) {
+	a := newTestAuth(t)
+	ctx := context.Background()
+	admin := createTestUser(t, a, "gerry", "admin", "hunter2")
+	svc, _ := testFacturacion(t, a, admin)
+	f := NewFacturas(a.store, svc, nil)
+	folio := facturaFixture(t, a, admin)
+	project, _ := a.store.ProjectByFolio(ctx, folio)
+	fid, err := a.store.CreateFacturaDraft(ctx, project.ID, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := strconv.FormatInt(fid, 10)
+	pv := map[string]string{"id": id}
+	save := func(form url.Values) *httptest.ResponseRecorder {
+		form.Set("uso_cfdi", "G01")
+		return doForm(t, a, admin, f.Guardar, "POST", "/facturas/"+id, pv, form, false)
+	}
+	page := func() string { return doForm(t, a, admin, f.Page, "GET", "/facturas/"+id, pv, nil, false).Body.String() }
+
+	// P.U.E.: condiciones comerciales, but no días de crédito.
+	if rec := save(url.Values{"metodo_pago": {"PUE"}, "forma_pago": {"03"}}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("save PUE = %d: %s", rec.Code, rec.Body.String())
+	}
+	if body := page(); !strings.Contains(body, `name="condiciones"`) || strings.Contains(body, `name="dias_credito"`) {
+		t.Error("a P.U.E. draft: want condiciones comerciales and no días de crédito")
+	}
+	if rec := save(url.Values{"metodo_pago": {"PPD"}}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("save PPD = %d", rec.Code)
+	}
+	if !strings.Contains(page(), `name="dias_credito"`) {
+		t.Error("a P.P.D. draft has no días de crédito")
+	}
+	for name, form := range map[string]url.Values{
+		"bad days":         {"metodo_pago": {"PPD"}, "dias_credito": {"treinta"}},
+		"too many days":    {"metodo_pago": {"PPD"}, "dias_credito": {"99999"}},
+		"long condiciones": {"metodo_pago": {"PPD"}, "condiciones": {strings.Repeat("a", store.MaxCondicionesComerciales+1)}},
+	} {
+		if rec := save(form); rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s = %d, want 422", name, rec.Code)
+		}
+	}
+	if p, _ := a.store.ProjectByFolio(ctx, folio); p.CreditDays != 0 {
+		t.Fatalf("refused saves changed the credit: %d", p.CreditDays)
+	}
+
+	rec := save(url.Values{"metodo_pago": {"PPD"}, "dias_credito": {"30"}, "condiciones": {" 2% de descuento |\n si se paga en 10 días "}})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("save = %d: %s", rec.Code, rec.Body.String())
+	}
+	project, _ = a.store.ProjectByFolio(ctx, folio)
+	if project.CreditDays != 30 || !strings.HasPrefix(project.LastBody, "Condiciones de pago: crédito 30 días, registrado por gerry el ") {
+		t.Errorf("proyecto after the draft: %d días, %q", project.CreditDays, project.LastBody)
+	}
+	c, _ := a.store.ComprobanteByID(ctx, fid)
+	if c.CondicionesComerciales != "2% de descuento si se paga en 10 días" {
+		t.Errorf("condiciones = %q", c.CondicionesComerciales)
+	}
+	if body := page(); !strings.Contains(body, `name="dias_credito" value="30"`) || !strings.Contains(body, ">2% de descuento si se paga en 10 días</textarea>") {
+		t.Error("the draft doesn't show what was saved")
+	}
+	now := time.Date(2026, 12, 7, 18, 0, 0, 0, time.UTC) // 12:00 in Mexico City
+	req := facturacion.BuildRequest(c, nil, store.Emisor{}, "F", 1, now)
+	want := "Condiciones de crédito: 30 días naturales a partir de la fecha de emisión (Vencimiento: 06/01/2027). 2% de descuento si se paga en 10 días"
+	if req.Encabezado.CondicionesPago != want {
+		t.Errorf("CondicionesPago = %q, want %q", req.Encabezado.CondicionesPago, want)
+	}
+	c.CreditDays, c.MetodoPago = 1, "PPD"
+	if got := facturacion.CondicionesDePago(c, now); !strings.HasPrefix(got, "Condiciones de crédito: 1 día natural a partir") {
+		t.Errorf("one day = %q", got)
+	}
+	c.CondicionesComerciales, c.MetodoPago = "", "PUE"
+	if got := facturacion.CondicionesDePago(c, now); got != "" {
+		t.Errorf("P.U.E. without a note = %q, want none", got)
+	}
+
+	// Saving without changing them writes no new line; blank is contado.
+	if rec := save(url.Values{"metodo_pago": {"PPD"}, "dias_credito": {"30"}}); rec.Code != http.StatusSeeOther {
+		t.Fatal(rec.Code)
+	}
+	if p, _ := a.store.ProjectByFolio(ctx, folio); p.LastBody != project.LastBody {
+		t.Errorf("an unchanged save wrote %q", p.LastBody)
+	}
+	if rec := save(url.Values{"metodo_pago": {"PPD"}, "dias_credito": {""}}); rec.Code != http.StatusSeeOther {
+		t.Fatal(rec.Code)
+	}
+	if p, _ := a.store.ProjectByFolio(ctx, folio); p.CreditDays != 0 {
+		t.Errorf("blank días = %d, want contado", p.CreditDays)
+	}
+
+}
+
+// #92: a factura recorded by hand takes the días de crédito of its form when it is P.P.D.
+func TestManualFacturaCreditDays(t *testing.T) {
+	a := newTestAuth(t)
+	ctx := context.Background()
+	admin := createTestUser(t, a, "gerry", "admin", "hunter2")
+	f := NewFacturas(a.store, facturacion.New(a.store, nil, facturoporti.Status{Sandbox: true, Problem: "no está configurada"}), nil)
+	folio := facturaFixture(t, a, admin)
+	project, _ := a.store.ProjectByFolio(ctx, folio)
+	ppd := testCFDI("abcdef01-2222-3333-4444-666666666666", "PPD", project.Total, "IIA040805DZ4")
+	if rec := postManual(t, a, f, admin, folio, map[string]string{"dias_credito": "cuarenta"}, ppd, nil); rec.Code != http.StatusBadRequest {
+		t.Errorf("Manual with bad días = %d, want 400", rec.Code)
+	}
+	if rec := postManual(t, a, f, admin, folio, map[string]string{"dias_credito": "45"}, ppd, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("Manual(PPD) = %d: %s", rec.Code, rec.Body.String())
+	}
+	if p, _ := a.store.ProjectByFolio(ctx, folio); p.CreditDays != 45 {
+		t.Errorf("after a manual P.P.D. factura with 45 días: %d", p.CreditDays)
+	}
+}

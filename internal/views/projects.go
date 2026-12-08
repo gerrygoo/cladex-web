@@ -65,11 +65,14 @@ func paymentTerms(p store.Project) string {
 }
 
 // creditDaysValue is the Días de crédito field's value, "" for Contado.
-func creditDaysValue(p store.Project) string {
-	if p.CreditDays == 0 {
+func creditDaysValue(p store.Project) string { return daysValue(p.CreditDays) }
+
+// daysValue is días de crédito for a number field: "" for contado.
+func daysValue(days int) string {
+	if days == 0 {
 		return ""
 	}
-	return strconv.Itoa(p.CreditDays)
+	return strconv.Itoa(days)
 }
 
 // creditPUEWarning is shown where a proyecto with credit meets a P.U.E. factura (#91). It

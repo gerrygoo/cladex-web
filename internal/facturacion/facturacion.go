@@ -283,6 +283,7 @@ func BuildRequest(c, related *store.Comprobante, emisor store.Emisor, serie stri
 	r.DatosGenerales.CFDI, r.DatosGenerales.TipoCFDI = "Factura", "Ingreso"
 	r.DatosGenerales.EmailMensaje = "Factura " + name + " de " + emisor.Name
 	r.Encabezado.MetodoPago, r.Encabezado.FormaPago, r.Encabezado.Moneda = c.MetodoPago, c.FormaPago, c.Moneda
+	r.Encabezado.CondicionesPago = CondicionesDePago(c, now)
 	if c.Moneda == "USD" && c.TipoCambioMicros != nil {
 		r.Encabezado.TipoCambio = facturoporti.Dec(int64(*c.TipoCambioMicros), 6)
 	}
@@ -450,4 +451,23 @@ func (s *Service) CheckCancellation(ctx context.Context, id, userID int64) (stor
 		o.Result = "pending"
 	}
 	return o, s.Store.FinishCancel(ctx, id, userID, o, s.Now())
+}
+
+// CondicionesDePago is a factura's CondicionesDePago as of now, its fecha (#92): a P.P.D.
+// one of a proyecto with credit starts with its terms and due date, then the factura's
+// condiciones comerciales. "" when it has neither.
+func CondicionesDePago(c *store.Comprobante, now time.Time) string {
+	var parts []string
+	if c.MetodoPago == "PPD" && c.CreditDays > 0 {
+		due := now.In(mexicoCity).AddDate(0, 0, c.CreditDays).Format("02/01/2006")
+		days := fmt.Sprintf("%d días naturales", c.CreditDays)
+		if c.CreditDays == 1 {
+			days = "1 día natural"
+		}
+		parts = append(parts, fmt.Sprintf("Condiciones de crédito: %s a partir de la fecha de emisión (Vencimiento: %s).", days, due))
+	}
+	if n := store.CleanCondiciones(c.CondicionesComerciales); n != "" {
+		parts = append(parts, n)
+	}
+	return strings.Join(parts, " ")
 }

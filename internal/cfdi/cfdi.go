@@ -27,6 +27,7 @@ type Comprobante struct {
 	TipoDeComprobante string `xml:"TipoDeComprobante,attr"`
 	Exportacion       string `xml:"Exportacion,attr"`
 	MetodoPago        string `xml:"MetodoPago,attr"`
+	CondicionesDePago string `xml:"CondicionesDePago,attr"`
 	LugarExpedicion   string `xml:"LugarExpedicion,attr"`
 
 	Relacionados *struct {

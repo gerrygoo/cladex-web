@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -17,8 +18,7 @@ var ErrProjectPaid = errors.New("store: project is already paid")
 
 // SetCreditTerms sets an en curso proyecto's condiciones de pago (#91): days of credit, or
 // 0 for Contado. The history says what changed, who did it and when; saving what it
-// already has writes nothing. Who may do it (its vendedor and the admins) is the caller's
-// decision. A proyecto already Pagado is ErrProjectPaid; any other stage, or a number of
+// already has writes nothing. Who may do it (the admins, #92) is the caller's decision. A proyecto already Pagado is ErrProjectPaid; any other stage, or a number of
 // days out of range, ErrBadTransition.
 func (s *Store) SetCreditTerms(ctx context.Context, projectID, userID int64, days int) error {
 	if days < 0 || days > MaxCreditDays {
@@ -46,6 +46,14 @@ func (s *Store) SetCreditTerms(ctx context.Context, projectID, userID int64, day
 		if _, err := tx.ExecContext(ctx, `UPDATE projects SET credit_days = NULLIF(?, 0) WHERE id = ?`, days, projectID); err != nil {
 			return err
 		}
+		// A factura already validated carries the old terms in its frozen request (#92):
+		// it goes back to borrador, as when its draft is edited.
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE comprobantes SET status = 'borrador', request = NULL, request_sha256 = NULL,
+				updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+			WHERE project_id = ? AND tipo = 'factura' AND status IN ('lista', 'rechazada')`, projectID); err != nil {
+			return err
+		}
 		var name string
 		if err := tx.QueryRowContext(ctx, `SELECT name FROM users WHERE id = ?`, userID).Scan(&name); err != nil {
 			return err
@@ -69,4 +77,15 @@ func DaysText(days int) string {
 		return "1 día"
 	}
 	return fmt.Sprintf("%d días", days)
+}
+
+// MaxCondicionesComerciales is how long a factura's condiciones comerciales may be, in
+// characters (#92): with the credit terms before it, the CFDI's CondicionesDePago stays
+// under the SAT's 1,000.
+const MaxCondicionesComerciales = 500
+
+// CleanCondiciones is text as it may go in a CFDI attribute: one line, its spaces
+// collapsed, and without "|", which the SAT doesn't allow in CondicionesDePago.
+func CleanCondiciones(s string) string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(s, "|", " ")), " ")
 }

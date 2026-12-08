@@ -263,10 +263,13 @@ compra. Solo los **administradores** registran facturas; los vendedores ven el e
 1. Abre el proyecto, que está [[en curso]].
 2. Haz clic en **Registrar una factura**: se abre el formulario. Sube el **XML de la
    factura** (obligatorio) y, si quieres, su **PDF**.
-3. Si la factura es **P.U.E.**, marca **Ya se cobró** y escribe la **fecha del pago**. Es
+3. Si la factura es **P.P.D.**, revisa los **Días de crédito**: vienen los del proyecto.
+   Déjalo vacío si es de contado. Al registrarla se guardan en el proyecto, como en
+   [Condiciones de pago](#condiciones-de-pago-contado-o-crédito).
+4. Si la factura es **P.U.E.**, marca **Ya se cobró** y escribe la **fecha del pago**. Es
    obligatorio: una factura P.U.E. solo se emite cuando el cliente ya pagó. Si no se ha
    cobrado, la factura debe ser P.P.D.
-4. Haz clic en **Registrar factura**.
+5. Haz clic en **Registrar factura**.
 
 Del XML se toman el folio fiscal, la serie y el folio, la fecha, el total, el RFC del
 cliente y el [[método de pago]]. Se abre la página de la factura, y:
@@ -404,8 +407,9 @@ timbrado no se puede eliminar: primero cancela el complemento.
 ### Condiciones de pago: contado o crédito
 
 Un proyecto es de **Contado** mientras no se indique otra cosa. Si se le dio crédito al
-cliente, regístralo en **Cobro**, en **Condiciones de pago**. Pueden hacerlo el vendedor del
-proyecto y los administradores, mientras el proyecto no esté *Pagado*.
+cliente, regístralo en **Cobro**, en **Condiciones de pago**, o en la factura P.P.D. al
+hacerla o registrarla. Solo los **administradores** pueden hacerlo, mientras el proyecto no
+esté *Pagado*. Los demás ven los términos, pero no el formulario.
 
 1. Marca **Se dio crédito**.
 2. Escribe los **Días de crédito**: un número entero, p. ej. `30`.

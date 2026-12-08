@@ -101,7 +101,7 @@ var appRoutes = []route{
 	{"POST", "/facturas/1/cancelar-manual", true},
 	{"POST", "/facturas/1/complemento-manual", true},
 	{"POST", "/proyectos/QA0001/pagos", false},
-	{"POST", "/proyectos/QA0001/condiciones", false},
+	{"POST", "/proyectos/QA0001/condiciones", true}, // #92: admins only
 	{"POST", "/proyectos/QA0001/pagos/1/eliminar", true},
 	{"GET", "/proyectos/QA0001/archivos/1", false},
 	{"POST", "/proyectos/QA0001/perder", false},

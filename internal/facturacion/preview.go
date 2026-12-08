@@ -96,6 +96,7 @@ func previewDocument(r facturoporti.StampRequest) pdf.CFDIDocument {
 		doc.Details = append(doc.Details, [2]string{"Tipo de cambio", string(e.TipoCambio)})
 	}
 	doc.Details = append(doc.Details, [2]string{"Exportación", "01 - No aplica"})
+	doc.Condiciones = e.CondicionesPago
 	var iva int64
 	for _, k := range r.Conceptos {
 		unidad := k.CodigoUnidad

@@ -485,6 +485,9 @@ type ProjectCobro struct {
 	CanComplemento bool
 	// PUEFactura is whether it has a P.U.E. factura, which credit doesn't go with (#91).
 	PUEFactura bool
+	// CanChangeTerms is whether the viewer changes its condiciones de pago: the admins
+	// (#92).
+	CanChangeTerms bool
 }
 
 // showComplementos is whether the Cobro table has a Complemento de pago column.
@@ -658,13 +661,13 @@ templ ProjectCobroSection(p store.Project, c ProjectCobro, today string) {
 	</section>
 }
 
-// creditTerms is Cobro's Condiciones de pago (#91). Contado shows only the checkbox;
-// static/app.js shows Días de crédito and Guardar once it is checked, and keeps Guardar
-// while there is a credit to remove. Once there is a credit, the terms show and the form
+// creditTerms is Cobro's Condiciones de pago (#91), which only an admin changes (#92).
+// Contado shows only the checkbox; static/app.js shows Días de crédito and Guardar once it
+// is checked, and keeps Guardar while there is a credit to remove. Once there is a credit, the terms show and the form
 // folds under "Cambiar las condiciones de pago" (#92). Once paid, or for who can't change
 // it, only the terms, if it has credit.
 templ creditTerms(p store.Project, c ProjectCobro) {
-	{{ canChange := c.CanRecord && p.States.Cobro != store.CobroPagado }}
+	{{ canChange := c.CanChangeTerms && p.States.Cobro != store.CobroPagado }}
 	if canChange || p.CreditDays > 0 {
 		<h3>Condiciones de pago</h3>
 	}

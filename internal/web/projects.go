@@ -142,6 +142,7 @@ func (p *Projects) Page(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cobro := views.ProjectCobro{Payments: payments, CanRecord: canEditPO(user, project), CanDelete: user != nil && user.Role == store.RoleAdmin,
+		CanChangeTerms: user != nil && user.Role == store.RoleAdmin,
 		CanComplemento: user != nil && user.Role == store.RoleAdmin && p.fact != nil && p.fact.Enabled()}
 	for _, f := range facturas {
 		if f.Tipo == store.TipoFactura && f.MetodoPago == "PPD" && f.Status == store.CompTimbrada {
@@ -655,24 +656,20 @@ func (p *Projects) Pagos(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/proyectos/"+project.Folio+"#cobro", http.StatusSeeOther)
 }
 
-// Condiciones handles POST /proyectos/{folio}/condiciones (the proyecto's vendedor or an
-// admin): its condiciones de pago (#91), "credito=si" with "dias" of credit, or without
-// it Contado, until it is Pagado.
+// Condiciones handles POST /proyectos/{folio}/condiciones (admin, #92): its condiciones
+// de pago (#91), "credito=si" with "dias" of credit, or without it Contado, until it is
+// Pagado.
 func (p *Projects) Condiciones(w http.ResponseWriter, r *http.Request) {
 	project := p.loadProjectOrNotFound(w, r)
 	if project == nil {
 		return
 	}
 	user, _ := UserFromContext(r.Context())
-	if !canEditPO(user, project) {
-		http.Error(w, "solo el vendedor del proyecto o un administrador cambia las condiciones de pago", http.StatusForbidden)
-		return
-	}
 	days := 0
 	if r.FormValue("credito") == "si" {
-		n, err := strconv.Atoi(strings.TrimSpace(r.FormValue("dias")))
-		if err != nil || n < 1 || n > store.MaxCreditDays {
-			http.Error(w, fmt.Sprintf("escribe los días de crédito: un número entero de 1 a %d", store.MaxCreditDays), http.StatusBadRequest)
+		n, ok := creditDaysInput(r.FormValue("dias"))
+		if !ok || n == 0 {
+			http.Error(w, creditDaysMsg, http.StatusBadRequest)
 			return
 		}
 		days = n
@@ -687,6 +684,23 @@ func (p *Projects) Condiciones(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Redirect(w, r, "/proyectos/"+project.Folio+"#cobro", http.StatusSeeOther)
 	}
+}
+
+// creditDaysMsg is what a bad number of días de crédito gets.
+var creditDaysMsg = fmt.Sprintf("escribe los días de crédito: un número entero de 1 a %d", store.MaxCreditDays)
+
+// creditDaysInput reads días de crédito as typed: blank is 0 (contado); anything else
+// must be a whole number from 1 to store.MaxCreditDays.
+func creditDaysInput(raw string) (int, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, true
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 || n > store.MaxCreditDays {
+		return 0, false
+	}
+	return n, true
 }
 
 // centavosInput reads an amount typed in pesos ("7467.98", "$7,467.98") as centavos. It

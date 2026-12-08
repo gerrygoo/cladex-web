@@ -108,6 +108,16 @@ precios e importes no cambian. Revisa y completa:
 - Con PUE, la **forma de pago** con que pagó el cliente. Una factura PPD lleva forma de
   pago *99 - Por definir*; si cambias el método, haz clic en **Guardar borrador** para que
   la página pida (o quite) la forma de pago.
+- Con PPD, los **Días de crédito**: vienen los del proyecto (vacío si es de contado). Si
+  los cambias aquí, se cambian en el proyecto y quedan en su historial, como en
+  [Condiciones de pago](proyectos.md#condiciones-de-pago-contado-o-crédito). La factura
+  dice *"Condiciones de crédito: 30 días naturales a partir de la fecha de emisión
+  (Vencimiento: …)"*, con la fecha de vencimiento calculada desde la fecha de la factura.
+- **Condiciones comerciales** (opcional), hasta 500 caracteres, p. ej. *"2% de descuento
+  si se paga dentro de 10 días"*. Es solo texto: no cambia los montos.
+
+  Los días de crédito y las condiciones comerciales van en el XML de la factura (en sus
+  *Condiciones de pago*) y en su PDF, debajo del total.
 - **Enviar por correo a**: Facturoporti manda el XML y el PDF a estas direcciones al
   timbrarla. Puedes dejarlo vacío y mandarla tú.
 - En cada partida, la **clave de producto SAT**, la **clave de unidad SAT**, la unidad y la

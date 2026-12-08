@@ -100,6 +100,7 @@ func Printed(c *store.Comprobante) (pdf.CFDIDocument, error) {
 		doc.Conceptos = append(doc.Conceptos, pdf.CFDIConcepto{ClaveProdServ: k.ClaveProdServ, Cantidad: k.Cantidad, Unidad: unidad,
 			Descripcion: k.Descripcion, ValorUnitario: amount(k.ValorUnitario), Importe: amount(k.Importe)})
 	}
+	doc.Condiciones = x.CondicionesDePago
 	iva := "IVA 16%"
 	doc.Totals = [][2]string{{"Subtotal", amount(x.SubTotal)}, {iva, amount(x.Impuestos.TotalImpuestosTrasladados)}, {"Total", amount(x.Total)}}
 	doc.TotalLetra = enLetra(x.Total, x.Moneda)

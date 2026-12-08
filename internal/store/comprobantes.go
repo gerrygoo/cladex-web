@@ -101,6 +101,10 @@ type Comprobante struct {
 	PaymentID     int64
 	Parcialidad   int
 	SaldoAnterior money.Centavos
+	// CondicionesComerciales is a factura's note for its CondicionesDePago (#92), and
+	// CreditDays its proyecto's days of credit (0 for contado), read live.
+	CondicionesComerciales string
+	CreditDays             int
 	// Customer is the receptor, read live from the customer while the comprobante is a
 	// draft (the stamped XML is what counts after).
 	Customer  Customer
@@ -160,7 +164,7 @@ const comprobanteCols = `
 	COALESCE(c.stamped_at, ''), COALESCE(c.email_sent, 0), COALESCE(c.cancel_motivo, ''),
 	COALESCE(c.cancel_sustitucion, ''), COALESCE(c.cancel_acuse, ''), COALESCE(c.cancelled_at, ''),
 	u.name, c.created_at, c.updated_at, c.origen, COALESCE(c.ext_folio, ''), COALESCE(c.pdf_file_id, 0),
-	COALESCE(q.total, 0), p.customer_id`
+	COALESCE(q.total, 0), p.customer_id, COALESCE(c.condiciones_comerciales, ''), COALESCE(p.credit_days, 0)`
 
 const comprobanteFrom = `
 	FROM comprobantes c
@@ -177,7 +181,7 @@ func scanComprobante(row interface{ Scan(...any) error }) (*Comprobante, error) 
 		&tc, &c.Recipients, &c.PagoFecha, &c.Subtotal, &c.IVA, &c.Total, &c.Request, &c.RequestSHA256,
 		&sandbox, &c.Error, &c.UUID, &c.XML, &c.StampedAt, &email, &c.CancelMotivo, &c.CancelSustitucion,
 		&c.CancelAcuse, &c.CancelledAt, &c.CreatedByName, &c.CreatedAt, &c.UpdatedAt,
-		&c.Origen, &c.ExtFolio, &c.PDFFileID, &c.QuoteTotal, &c.Customer.ID)
+		&c.Origen, &c.ExtFolio, &c.PDFFileID, &c.QuoteTotal, &c.Customer.ID, &c.CondicionesComerciales, &c.CreditDays)
 	if err != nil {
 		return nil, err
 	}
@@ -675,7 +679,10 @@ type DraftEdit struct {
 	TipoCambioMicros *money.Micros
 	Recipients       string
 	PagoFecha        string
-	Conceptos        []ConceptoEdit
+	// CondicionesComerciales is a factura's note (#92), at most MaxCondicionesComerciales
+	// characters; the caller checks it.
+	CondicionesComerciales string
+	Conceptos              []ConceptoEdit
 }
 
 type ConceptoEdit struct {
@@ -704,8 +711,10 @@ func (s *Store) UpdateDraft(ctx context.Context, id, userID int64, e DraftEdit) 
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE comprobantes SET status = 'borrador', uso_cfdi = NULLIF(?, ''), metodo_pago = NULLIF(?, ''),
 				forma_pago = NULLIF(?, ''), tipo_cambio_micros = ?, recipients = NULLIF(?, ''), pago_fecha = NULLIF(?, ''),
+				condiciones_comerciales = NULLIF(?, ''),
 				request = NULL, request_sha256 = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-			WHERE id = ?`, e.UsoCFDI, e.MetodoPago, e.FormaPago, tc, strings.TrimSpace(e.Recipients), e.PagoFecha, id); err != nil {
+			WHERE id = ?`, e.UsoCFDI, e.MetodoPago, e.FormaPago, tc, strings.TrimSpace(e.Recipients), e.PagoFecha,
+			CleanCondiciones(e.CondicionesComerciales), id); err != nil {
 			return err
 		}
 		for _, c := range e.Conceptos {

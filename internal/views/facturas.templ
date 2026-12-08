@@ -393,6 +393,7 @@ templ facturaDraftForm(v FacturaView) {
 			if c.MetodoPago == "PPD" {
 				<input type="hidden" name="forma_pago" value="99"/>
 				<p>Forma de pago: 99 - Por definir (la factura es P.P.D.; el pago se documenta después con un comprobante de pago).</p>
+				@facturaCreditDays(c)
 			} else {
 				<label>
 					Forma de pago (cómo pagó el cliente)
@@ -435,6 +436,13 @@ templ facturaDraftForm(v FacturaView) {
 				Tipo de cambio (pesos por dólar)
 				<input type="text" name="tipo_cambio" value={ microsInput(&c) } inputmode="decimal" placeholder="p. ej. 18.4520"/>
 			</label>
+		}
+		if c.Tipo == store.TipoFactura {
+			<label>
+				Condiciones comerciales (opcional)
+				<textarea name="condiciones" rows="2" maxlength={ strconv.Itoa(store.MaxCondicionesComerciales) } placeholder="p. ej. 2% de descuento si se paga dentro de 10 días">{ c.CondicionesComerciales }</textarea>
+			</label>
+			<p class="hint">Aparecen en la factura y en su PDF, en Condiciones de pago. No cambian los montos.</p>
 		}
 		<label>
 			Enviar por correo a (opcional; separa varios con punto y coma)
@@ -696,6 +704,14 @@ templ ManualFacturaForm(p store.Project, today string, primary bool) {
 				<input type="file" name="pdf" accept="application/pdf,.pdf"/>
 			</label>
 			<fieldset>
+				<legend>Si la factura es PPD</legend>
+				<label>
+					Días de crédito
+					<input type="number" name="dias_credito" value={ creditDaysValue(p) } min="1" max={ strconv.Itoa(store.MaxCreditDays) } step="1" inputmode="numeric"/>
+				</label>
+				<p class="hint">Vacío si es de contado. Se guardan en el proyecto, en Cobro.</p>
+			</fieldset>
+			<fieldset>
 				<legend>Si la factura es PUE</legend>
 				<p class="hint">Una factura PUE solo se emite cuando el cliente ya pagó: el pago se registra en Cobro con esta fecha. Si no se ha cobrado, la factura debe ser PPD.</p>
 				if p.CreditDays > 0 {
@@ -905,4 +921,16 @@ templ complementosSection(v FacturaView, admin bool) {
 			</form>
 		}
 	</section>
+}
+
+// facturaCreditDays is a P.P.D. factura draft's días de crédito (#92): the proyecto's,
+// changed from here too.
+templ facturaCreditDays(c store.Comprobante) {
+	<label>
+		Días de crédito
+		<input type="number" name="dias_credito" value={ daysValue(c.CreditDays) } min="1" max={ strconv.Itoa(store.MaxCreditDays) } step="1" inputmode="numeric"/>
+	</label>
+	<p class="hint">
+		Vacío si es de contado. Se guardan en el proyecto, en Cobro, y quedan en el historial. Con crédito, la factura dice en Condiciones de pago los días y su vencimiento, contados desde su fecha de emisión.
+	</p>
 }

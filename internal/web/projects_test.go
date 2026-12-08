@@ -1354,7 +1354,7 @@ func TestProjectsCreditTerms(t *testing.T) {
 	}
 
 	check("prospecto", page(ana), nil, []string{"Se dio crédito", "Contado"})
-	if code := terms(ana, "si", "30"); code != http.StatusConflict {
+	if code := terms(beto, "si", "30"); code != http.StatusConflict {
 		t.Errorf("credit on a prospecto = %d, want 409", code)
 	}
 	if err := a.store.SetProjectProbability(ctx, project.ID, ana, 90, ""); err != nil {
@@ -1365,25 +1365,24 @@ func TestProjectsCreditTerms(t *testing.T) {
 	}
 
 	// Contado: the checkbox alone, its field and button hidden.
-	check("contado", page(ana), []string{"<dt>Estado de cobro</dt><dd>Pendiente de pago<br>Contado</dd>", "Se dio crédito",
+	check("contado", page(beto), []string{"<dt>Estado de cobro</dt><dd>Pendiente de pago<br>Contado</dd>", "Se dio crédito",
 		"<label data-credit-days hidden>", "data-credit-save hidden>"}, []string{"data-had-credit", "Crédito "})
+	// #92: only an admin changes them, not even the proyecto's own vendedor.
+	check("its vendedor", page(ana), nil, []string{"Se dio crédito"})
 	check("another vendedor", page(carlos), nil, []string{"Se dio crédito"})
-	if code := terms(carlos, "si", "30"); code != http.StatusForbidden {
-		t.Errorf("another vendedor's change = %d, want 403", code)
-	}
 	for _, bad := range []string{"", "0", "-5", "1.5", "treinta", "99999"} {
-		if code := terms(ana, "si", bad); code != http.StatusBadRequest {
+		if code := terms(beto, "si", bad); code != http.StatusBadRequest {
 			t.Errorf("%q days = %d, want 400", bad, code)
 		}
 	}
 
 	// 30 days, not invoiced yet.
-	if code := terms(ana, "si", "30"); code != http.StatusSeeOther {
+	if code := terms(beto, "si", "30"); code != http.StatusSeeOther {
 		t.Fatalf("30 days = %d", code)
 	}
 	waiting := "Crédito 30 días · Vence 30 días después de facturar"
 	check("not invoiced", page(beto), []string{"Pendiente de pago<br>" + waiting, `name="dias" value="30"`, "data-had-credit",
-		"Condiciones de pago: crédito 30 días, registrado por ana el ", "Este proyecto tiene crédito: normalmente su factura es PPD.",
+		"Condiciones de pago: crédito 30 días, registrado por beto el ", "Este proyecto tiene crédito: normalmente su factura es PPD.",
 		// #92: with a credit, the terms show and the form folds below them.
 		"<h3>Condiciones de pago</h3><p>" + waiting + "</p>",
 		`<details class="disclosure"><summary>Cambiar las condiciones de pago</summary><form method="post" action="` + base + `/condiciones"`},
@@ -1405,7 +1404,7 @@ func TestProjectsCreditTerms(t *testing.T) {
 		t.Fatalf("an admin's change = %d", code)
 	}
 	check("invoiced", page(ana), []string{"Crédito 3650 días · Vence 09/11/2036"}, []string{"Vencido", "PUE, que es"})
-	if code := terms(ana, "si", "1"); code != http.StatusSeeOther {
+	if code := terms(beto, "si", "1"); code != http.StatusSeeOther {
 		t.Fatalf("1 day = %d", code)
 	}
 	project, _ = a.store.ProjectByFolio(ctx, folio)
@@ -1424,18 +1423,18 @@ func TestProjectsCreditTerms(t *testing.T) {
 		"Crédito 1 día · Vence 13/11/2026"}, nil)
 
 	// Paid, it can't change. Unchecking it before that is Contado again.
-	if code := terms(ana, "", "1"); code != http.StatusSeeOther {
+	if code := terms(beto, "", "1"); code != http.StatusSeeOther {
 		t.Fatalf("unchecking = %d", code)
 	}
-	check("contado again", page(ana), []string{"<br>Contado</dd>", "Condiciones de pago: contado, registrado por ana el "},
+	check("contado again", page(beto), []string{"<br>Contado</dd>", "Condiciones de pago: contado, registrado por beto el "},
 		[]string{"Cambiar las condiciones de pago"})
 	if err := a.store.RecordPayment(ctx, project.ID, ana, project.Total, "2026-11-12", "03", nil); err != nil {
 		t.Fatal(err)
 	}
-	if code := terms(ana, "si", "30"); code != http.StatusConflict {
+	if code := terms(beto, "si", "30"); code != http.StatusConflict {
 		t.Errorf("credit on a paid proyecto = %d, want 409", code)
 	}
-	check("paid", page(ana), []string{"Pagado · 12/11/2026<br>Contado"}, []string{"Se dio crédito"})
+	check("paid", page(beto), []string{"Pagado · 12/11/2026<br>Contado"}, []string{"Se dio crédito"})
 }
 
 // Credit with a P.U.E. factura warns, on the proyecto and on the factura before it is
