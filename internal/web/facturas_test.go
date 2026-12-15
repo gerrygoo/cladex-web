@@ -1219,7 +1219,7 @@ func TestFacturaCreditAndCondiciones(t *testing.T) {
 	}
 	now := time.Date(2026, 12, 7, 18, 0, 0, 0, time.UTC) // 12:00 in Mexico City
 	req := facturacion.BuildRequest(c, nil, store.Emisor{}, "F", 1, now)
-	want := "Condiciones de crédito: 30 días naturales a partir de la fecha de emisión (Vencimiento: 06/01/2027). 2% de descuento si se paga en 10 días"
+	want := "Condiciones de crédito: 30 días naturales a partir de la fecha de emisión (Vencimiento: 06/01/2027). 2% de descuento si se paga en 10 días."
 	if req.Encabezado.CondicionesPago != want {
 		t.Errorf("CondicionesPago = %q, want %q", req.Encabezado.CondicionesPago, want)
 	}

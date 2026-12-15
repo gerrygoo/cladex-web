@@ -467,7 +467,39 @@ func CondicionesDePago(c *store.Comprobante, now time.Time) string {
 		parts = append(parts, fmt.Sprintf("Condiciones de crédito: %s a partir de la fecha de emisión (Vencimiento: %s).", days, due))
 	}
 	if n := store.CleanCondiciones(c.CondicionesComerciales); n != "" {
-		parts = append(parts, n)
+		parts = append(parts, withPeriod(n))
 	}
 	return strings.Join(parts, " ")
+}
+
+// CondicionesItems splits a CFDI's CondicionesDePago into what its PDF lists, one bullet
+// each (#92): the credit terms, when it has them, then the condiciones comerciales, ending
+// with a period. It also reads ones stamped before the period was added.
+func CondicionesItems(s string) []string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+	var items []string
+	if strings.HasPrefix(s, "Condiciones de crédito:") {
+		if i := strings.Index(s, "(Vencimiento:"); i >= 0 {
+			if j := strings.Index(s[i:], ")."); j >= 0 {
+				end := i + j + len(").")
+				items = append(items, s[:end])
+				s = strings.TrimSpace(s[end:])
+			}
+		}
+	}
+	if s != "" {
+		items = append(items, withPeriod(s))
+	}
+	return items
+}
+
+// withPeriod ends a sentence with a period unless it already ends with . ! or ?.
+func withPeriod(s string) string {
+	if strings.HasSuffix(s, ".") || strings.HasSuffix(s, "!") || strings.HasSuffix(s, "?") {
+		return s
+	}
+	return s + "."
 }

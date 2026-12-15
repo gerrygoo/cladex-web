@@ -3,6 +3,7 @@ package facturacion
 import (
 	"context"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -67,8 +68,8 @@ func TestPreviewDocument(t *testing.T) {
 	c.CreditDays, c.CondicionesComerciales = 30, "2% de descuento pagando en 10 días."
 	when := time.Date(2026, 11, 17, 18, 0, 0, 0, time.UTC)
 	doc := previewDocument(BuildRequest(c, nil, testEmisor, "TF", 7, when))
-	// #92: printed under the total.
-	if want := "Condiciones de crédito: 30 días naturales a partir de la fecha de emisión (Vencimiento: 17/12/2026). 2% de descuento pagando en 10 días."; doc.Condiciones != want {
+	// #92: printed under the total, one bullet each.
+	if want := []string{"Condiciones de crédito: 30 días naturales a partir de la fecha de emisión (Vencimiento: 17/12/2026).", "2% de descuento pagando en 10 días."}; !slices.Equal(doc.Condiciones, want) {
 		t.Errorf("Condiciones = %q, want %q", doc.Condiciones, want)
 	}
 	if !doc.Draft || doc.SerieFolio != "TF-7" || doc.UUID != "se asigna al timbrar" || len(doc.Conceptos) != 3 ||
@@ -90,5 +91,31 @@ func TestPreviewDocument(t *testing.T) {
 	}
 	if os.Getenv("PREVIEW_OUT") != "" {
 		os.WriteFile(os.Getenv("PREVIEW_OUT"), a, 0o644)
+	}
+}
+
+// TestCondicionesItems lists a factura's Condiciones de pago one bullet each (#92): the
+// credit terms, then the condiciones comerciales ending with a period, also on facturas
+// stamped before the period was added, and only the note on a de contado one.
+func TestCondicionesItems(t *testing.T) {
+	credit := "Condiciones de crédito: 30 días naturales a partir de la fecha de emisión (Vencimiento: 13/01/2027)."
+	for _, tc := range []struct {
+		in   string
+		want []string
+	}{
+		{"", nil},
+		{credit, []string{credit}},
+		{credit + " 2% de descuento si se paga dentro de 10 días", []string{credit, "2% de descuento si se paga dentro de 10 días."}},
+		{credit + " Pago en dólares.", []string{credit, "Pago en dólares."}},
+		{"2% de descuento si se paga dentro de 10 días", []string{"2% de descuento si se paga dentro de 10 días."}},
+	} {
+		if got := CondicionesItems(tc.in); !slices.Equal(got, tc.want) {
+			t.Errorf("CondicionesItems(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	c := testFactura()
+	c.MetodoPago, c.CreditDays, c.CondicionesComerciales = "PUE", 0, "Entrega en planta"
+	if got := CondicionesDePago(c, time.Now()); got != "Entrega en planta." {
+		t.Errorf("de contado = %q", got)
 	}
 }
