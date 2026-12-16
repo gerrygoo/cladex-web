@@ -27,10 +27,10 @@ func xmlRetenciones(x *cfdi.Comprobante) (isr, iva money.Centavos, err error) {
 	return isr, iva, nil
 }
 
-// backfillRetenciones fills retencion_isr and retencion_iva (migration 0061) of the
+// backfillRetenciones fills retencion_isr and retencion_iva (migration 0065) of the
 // facturas recorded before them, from their stored XML. It only reads rows whose XML has
 // retenciones and whose columns are still 0 and 0, so it does nothing once they are
-// filled; an XML it can't read is left as is. Before migration 0061 (tests open older
+// filled; an XML it can't read is left as is. Before migration 0065 (tests open older
 // schemas) there is nothing to fill.
 func backfillRetenciones(ctx context.Context, db *sql.DB) error {
 	for _, table := range []string{"supplier_invoices", "comprobantes"} {

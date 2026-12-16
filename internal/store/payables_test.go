@@ -92,7 +92,7 @@ func TestPayableLifecycle(t *testing.T) {
 		inv.MetodoPago != "PPD" || inv.Retenciones != 50 || inv.RetencionISR != 20 || inv.RetencionIVA != 30 || inv.Total != 128_828 || inv.PDFName != "b77.pdf" {
 		t.Fatalf("invoice = %+v", inv)
 	}
-	// A factura recorded before migration 0061 gets its retenciones from its XML on start.
+	// A factura recorded before migration 0065 gets its retenciones from its XML on start.
 	if _, err := s.db.ExecContext(ctx, `UPDATE supplier_invoices SET retencion_isr = 0, retencion_iva = 0`); err != nil {
 		t.Fatal(err)
 	}

@@ -20,7 +20,7 @@ const clientXML = `<?xml version="1.0" encoding="UTF-8"?>
 </cfdi:Comprobante>`
 
 // A factura recorded by hand keeps its ISR and IVA withheld, and its cuenta por cobrar
-// is for its total, net of them, not the quote's. One recorded before migration 0061
+// is for its total, net of them, not the quote's. One recorded before migration 0065
 // gets them from its XML on start.
 func TestManualFacturaRetenciones(t *testing.T) {
 	ctx := context.Background()
