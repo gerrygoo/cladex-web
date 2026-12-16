@@ -53,6 +53,21 @@ func TestPriceListForLead(t *testing.T) {
 		t.Errorf("%d fields recalculate on change, want at least 3", n)
 	}
 
+	// #98: a new list starts with the tipo's default delivery time; a recalculation keeps
+	// what the form says, even emptied.
+	qaType, _ := a.store.QuoteTypeByID(ctx, qaID)
+	qaType.DefaultDeliveryTime = "3 a 4 semanas"
+	qaType.Terms = "Tiempo de entrega: " + store.DeliveryTimeToken
+	if err := a.store.UpdateQuoteType(ctx, *qaType); err != nil {
+		t.Fatal(err)
+	}
+	if body := doForm(t, a, userID, h.NewPage, "GET", "/listas-de-precios/nueva?tipo="+qa+"&lead="+lead, nil, nil, false).Body.String(); !strings.Contains(body, `name="delivery_time" value="3 a 4 semanas"`) {
+		t.Error("a new list doesn't start with the default delivery time")
+	}
+	if body := doForm(t, a, userID, h.Build, "POST", "/listas-de-precios/nueva", nil, url.Values{"tipo": {qa}, "lead": {lead}, "delivery_time": {""}}, false).Body.String(); !strings.Contains(body, `name="delivery_time" value=""`) {
+		t.Error("an emptied delivery time came back filled")
+	}
+
 	form := func(extra url.Values) url.Values {
 		f := url.Values{"tipo": {qa}, "lead": {lead}, "para": {"Juan Pérez"}, "delivery_time": {"2 semanas"},
 			"qty_" + strconv.FormatInt(flatID, 10): {"10"}, "qty_" + strconv.FormatInt(costID, 10): {"0"}}

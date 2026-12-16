@@ -3,6 +3,7 @@ package web
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -59,6 +60,8 @@ func parseTipoForm(r *http.Request) store.QuoteType {
 		Prefix: strings.ToUpper(strings.TrimSpace(r.FormValue("prefix"))),
 		Name:   strings.TrimSpace(r.FormValue("name")),
 		Terms:  strings.Join(store.SplitTerms(r.FormValue("terms")), "\n"),
+		// One line, spaces tidied, as the builders keep what the vendedor types.
+		DefaultDeliveryTime: strings.Join(strings.Fields(r.FormValue("default_delivery_time")), " "),
 		QuoteTypeBehavior: store.QuoteTypeBehavior{
 			FreeLinesOnly:     r.FormValue("free_lines_only") != "",
 			HideAddress:       r.FormValue("hide_address") != "",
@@ -89,6 +92,8 @@ func tipoErrors(err error) (map[string]string, bool) {
 		return map[string]string{"prefix": "La serie es una Q seguida de 1 a 5 letras, p. ej. QCCA."}, true
 	case errors.Is(err, store.ErrDuplicateSeries):
 		return map[string]string{"prefix": "Esa serie ya la tiene o la usó otro tipo de cotización; elige otra."}, true
+	case errors.Is(err, store.ErrBadDeliveryTime):
+		return map[string]string{"default_delivery_time": fmt.Sprintf("El tiempo de entrega puede tener hasta %d caracteres.", store.MaxDeliveryTime)}, true
 	case errors.Is(err, store.ErrBadValidity):
 		return map[string]string{"validity_days": "Escribe un número de días de 1 a 365, o elige hasta el fin de mes."}, true
 	case errors.Is(err, store.ErrBadLetterhead):

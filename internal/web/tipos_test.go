@@ -234,3 +234,45 @@ func TestTipoVigencia(t *testing.T) {
 		t.Errorf("back to fin de mes: %d", got.ValidityDays)
 	}
 }
+
+// A type's default delivery time is set on its form (#98): tidied to one line, shown
+// back, refused past store.MaxDeliveryTime characters, and cleared when emptied.
+func TestTipoDefaultDeliveryTime(t *testing.T) {
+	a := newTestAuth(t)
+	mux := newTestMux(t, a)
+	ctx := context.Background()
+	admin := createNamedUser(t, a, "ana", "Ana", "admin")
+	qaID, _ := a.store.QuoteTypeIDByPrefix(ctx, "QA")
+	qt, _ := a.store.QuoteTypeByID(ctx, qaID)
+	path := "/tipos-de-cotizacion/" + strconv.FormatInt(qaID, 10)
+	form := func(delivery string) url.Values {
+		f := url.Values{"prefix": {qt.Prefix}, "name": {qt.Name}, "letterhead": {qt.Letterhead}, "terms": {qt.Terms},
+			"vigencia": {"fin_de_mes"}, "default_delivery_time": {delivery}}
+		if qt.FamilyID != nil {
+			f.Set("family_id", strconv.FormatInt(*qt.FamilyID, 10))
+		}
+		return f
+	}
+	if body := muxDo(t, a, mux, admin, "GET", path, nil).Body.String(); !strings.Contains(body, `name="default_delivery_time" value=""`) {
+		t.Error("the form doesn't offer an empty default delivery time")
+	}
+	if rec := muxDo(t, a, mux, admin, "POST", path, form("  3 a 4\n semanas ")); rec.Code != http.StatusSeeOther {
+		t.Fatalf("save = %d: %s", rec.Code, rec.Body.String())
+	}
+	if got, _ := a.store.QuoteTypeByID(ctx, qaID); got.DefaultDeliveryTime != "3 a 4 semanas" {
+		t.Errorf("DefaultDeliveryTime = %q", got.DefaultDeliveryTime)
+	}
+	if body := muxDo(t, a, mux, admin, "GET", path, nil).Body.String(); !strings.Contains(body, `name="default_delivery_time" value="3 a 4 semanas"`) {
+		t.Error("the form doesn't show the saved default delivery time")
+	}
+	if rec := muxDo(t, a, mux, admin, "POST", path, form(strings.Repeat("x", store.MaxDeliveryTime+1))); rec.Code != http.StatusUnprocessableEntity ||
+		!strings.Contains(rec.Body.String(), "puede tener hasta 120 caracteres") {
+		t.Errorf("too long = %d", rec.Code)
+	}
+	if rec := muxDo(t, a, mux, admin, "POST", path, form("")); rec.Code != http.StatusSeeOther {
+		t.Fatalf("clear = %d", rec.Code)
+	}
+	if got, _ := a.store.QuoteTypeByID(ctx, qaID); got.DefaultDeliveryTime != "" {
+		t.Errorf("cleared = %q", got.DefaultDeliveryTime)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -270,6 +271,46 @@ func TestQuoteTypeValidityDays(t *testing.T) {
 	qt.ValidityDays = 400
 	if err := s.UpdateQuoteType(ctx, *qt); !errors.Is(err, ErrBadValidity) {
 		t.Errorf("400 days: %v", err)
+	}
+}
+
+// TestQuoteTypeDefaultDeliveryTime keeps a tipo's default delivery time (#98): empty to
+// start, set and cleared by an admin, at most MaxDeliveryTime characters.
+func TestQuoteTypeDefaultDeliveryTime(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	id, err := s.CreateQuoteType(ctx, QuoteType{Prefix: "QEXL", Name: "Exceline"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	qt, _ := s.QuoteTypeByID(ctx, id)
+	if qt.DefaultDeliveryTime != "" {
+		t.Errorf("a new tipo = %q, want empty", qt.DefaultDeliveryTime)
+	}
+	qt.DefaultDeliveryTime = "3 a 4 semanas"
+	if err := s.UpdateQuoteType(ctx, *qt); err != nil {
+		t.Fatal(err)
+	}
+	if qt, _ = s.QuoteTypeByID(ctx, id); qt.DefaultDeliveryTime != "3 a 4 semanas" {
+		t.Errorf("set = %q", qt.DefaultDeliveryTime)
+	}
+	qt.DefaultDeliveryTime = strings.Repeat("á", MaxDeliveryTime) // characters, not bytes
+	if err := s.UpdateQuoteType(ctx, *qt); err != nil {
+		t.Errorf("%d characters: %v", MaxDeliveryTime, err)
+	}
+	qt.DefaultDeliveryTime += "x"
+	if err := s.UpdateQuoteType(ctx, *qt); !errors.Is(err, ErrBadDeliveryTime) {
+		t.Errorf("too long: %v", err)
+	}
+	if _, err := s.CreateQuoteType(ctx, QuoteType{Prefix: "QALB", DefaultDeliveryTime: qt.DefaultDeliveryTime}); !errors.Is(err, ErrBadDeliveryTime) {
+		t.Errorf("created too long: %v", err)
+	}
+	qt.DefaultDeliveryTime = ""
+	if err := s.UpdateQuoteType(ctx, *qt); err != nil {
+		t.Fatal(err)
+	}
+	if qt, _ = s.QuoteTypeByID(ctx, id); qt.DefaultDeliveryTime != "" {
+		t.Errorf("cleared = %q", qt.DefaultDeliveryTime)
 	}
 }
 

@@ -209,6 +209,10 @@ func (h *PriceLists) build(w http.ResponseWriter, r *http.Request) *priceListSta
 	if form != nil {
 		st.view.Recipient = strings.TrimSpace(form.Get("para"))
 		st.quote.DeliveryTime = strings.TrimSpace(form.Get("delivery_time"))
+	} else {
+		// A new list starts with the tipo's default delivery time (#98); from then on it
+		// is what the form says, empty included.
+		st.quote.DeliveryTime = qt.DefaultDeliveryTime
 	}
 	st.view.DeliveryTime = st.quote.DeliveryTime
 	st.view.AsksDeliveryTime = strings.Contains(qt.Terms, store.DeliveryTimeToken)

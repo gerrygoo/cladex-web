@@ -7,7 +7,12 @@ import (
 	"fmt"
 	"regexp"
 	"time"
+	"unicode/utf8"
 )
+
+// MaxDeliveryTime caps a free-text delivery time, in characters: it is printed on the
+// PDF.
+const MaxDeliveryTime = 120
 
 // QuoteType is a quote_types row (migrations/0029_quote_types.sql): a kind of quote,
 // with how it is numbered (Prefix, NextNumber), printed (Terms, Letterhead,
@@ -24,6 +29,10 @@ type QuoteType struct {
 	// ValidityDays is how many days a quote or price list of the type is valid from the
 	// day it's issued; 0 means until the last day of that month (see ValidUntil).
 	ValidityDays int
+	// DefaultDeliveryTime is the delivery time a cotización informativa or lista de
+	// precios of the type starts with (#98), when its terms hold {tiempo_de_entrega};
+	// "" leaves it for the vendedor to write.
+	DefaultDeliveryTime string
 	QuoteTypeBehavior
 }
 
@@ -96,6 +105,8 @@ var (
 	// ErrDuplicateSeries means another quote type has the prefix now, or had it when it
 	// issued a folio: reusing it would hand out folios that exist.
 	ErrDuplicateSeries = errors.New("store: another quote type has or had this prefix")
+	// ErrBadDeliveryTime means a default delivery time over MaxDeliveryTime characters.
+	ErrBadDeliveryTime = errors.New("store: default delivery time too long")
 	// ErrBadValidity means validity days outside 0 (end of month) to 365.
 	ErrBadValidity = errors.New("store: validity is 0 (end of month) to 365 days")
 	// ErrBadLetterhead means the letterhead isn't one of Letterheads.
@@ -104,7 +115,7 @@ var (
 
 const quoteTypeCols = `t.id, t.prefix, t.name, t.terms, t.next_number, t.family_id, COALESCE(f.name, ''),
 	t.free_lines_only, t.hide_address, t.sort_last, t.kg_priced, t.copper_price_margin, t.letterhead,
-	COALESCE(t.validity_days, 0)`
+	COALESCE(t.validity_days, 0), COALESCE(t.default_delivery_time, '')`
 
 const quoteTypeFrom = ` FROM quote_types t LEFT JOIN product_families f ON f.id = t.family_id`
 
@@ -113,7 +124,7 @@ func scanQuoteType(row interface{ Scan(...any) error }) (QuoteType, error) {
 	var familyID sql.NullInt64
 	err := row.Scan(&t.ID, &t.Prefix, &t.Name, &t.Terms, &t.NextNumber, &familyID, &t.FamilyName,
 		&t.FreeLinesOnly, &t.HideAddress, &t.SortLast, &t.KgPriced, &t.CopperPriceMargin, &t.Letterhead,
-		&t.ValidityDays)
+		&t.ValidityDays, &t.DefaultDeliveryTime)
 	if familyID.Valid {
 		t.FamilyID = &familyID.Int64
 	}
@@ -197,6 +208,9 @@ func (s *Store) CreateQuoteType(ctx context.Context, t QuoteType) (int64, error)
 	if t.ValidityDays < 0 || t.ValidityDays > 365 {
 		return 0, ErrBadValidity
 	}
+	if utf8.RuneCountInString(t.DefaultDeliveryTime) > MaxDeliveryTime {
+		return 0, ErrBadDeliveryTime
+	}
 	if err := s.checkQuoteType(ctx, t, 0); err != nil {
 		return 0, err
 	}
@@ -205,10 +219,10 @@ func (s *Store) CreateQuoteType(ctx context.Context, t QuoteType) (int64, error)
 	}
 	res, err := s.exec(ctx, `
 		INSERT INTO quote_types (prefix, name, terms, family_id, free_lines_only, hide_address,
-			sort_last, kg_priced, copper_price_margin, letterhead, validity_days)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0))`,
+			sort_last, kg_priced, copper_price_margin, letterhead, validity_days, default_delivery_time)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0), NULLIF(?, ''))`,
 		t.Prefix, t.Name, t.Terms, t.FamilyID, t.FreeLinesOnly, t.HideAddress,
-		t.SortLast, t.KgPriced, t.CopperPriceMargin, t.Letterhead, t.ValidityDays)
+		t.SortLast, t.KgPriced, t.CopperPriceMargin, t.Letterhead, t.ValidityDays, t.DefaultDeliveryTime)
 	if err != nil {
 		return 0, fmt.Errorf("store: create quote type %q: %w", t.Prefix, err)
 	}
@@ -226,6 +240,9 @@ func (s *Store) UpdateQuoteType(ctx context.Context, t QuoteType) error {
 	if t.ValidityDays < 0 || t.ValidityDays > 365 {
 		return ErrBadValidity
 	}
+	if utf8.RuneCountInString(t.DefaultDeliveryTime) > MaxDeliveryTime {
+		return ErrBadDeliveryTime
+	}
 	if err := s.checkQuoteType(ctx, t, t.ID); err != nil {
 		return err
 	}
@@ -234,10 +251,11 @@ func (s *Store) UpdateQuoteType(ctx context.Context, t QuoteType) error {
 	}
 	res, err := s.exec(ctx, `
 		UPDATE quote_types SET prefix = ?, name = ?, terms = ?, family_id = ?, hide_address = ?,
-			sort_last = ?, kg_priced = ?, copper_price_margin = ?, letterhead = ?, validity_days = NULLIF(?, 0)
+			sort_last = ?, kg_priced = ?, copper_price_margin = ?, letterhead = ?, validity_days = NULLIF(?, 0),
+			default_delivery_time = NULLIF(?, '')
 		WHERE id = ?`,
 		t.Prefix, t.Name, t.Terms, t.FamilyID, t.HideAddress,
-		t.SortLast, t.KgPriced, t.CopperPriceMargin, t.Letterhead, t.ValidityDays, t.ID)
+		t.SortLast, t.KgPriced, t.CopperPriceMargin, t.Letterhead, t.ValidityDays, t.DefaultDeliveryTime, t.ID)
 	if err != nil {
 		return fmt.Errorf("store: update quote type %d: %w", t.ID, err)
 	}

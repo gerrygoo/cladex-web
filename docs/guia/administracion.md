@@ -369,6 +369,13 @@ cuántos (de 1 a 365). Cuenta para las cotizaciones que se emitan y las
 [listas de precios](leads.md#listas-de-precios) que se generen de ahora en adelante; las
 que ya salieron conservan su fecha.
 
+**Tiempo de entrega predeterminado** (opcional): si sus términos llevan
+`{tiempo_de_entrega}`, las [cotizaciones informativas y listas de
+precios](leads.md#listas-de-precios) de este tipo empiezan con este tiempo de entrega ya
+escrito (p. ej. `3 a 4 semanas`), y el vendedor lo puede cambiar. Vacío, lo escribe el
+vendedor. Puede tener hasta 120 caracteres. Las cotizaciones normales lo siguen pidiendo
+en cada borrador.
+
 Los cambios de términos, membrete y lo demás se ven en los borradores y en las
 cotizaciones que se emitan de ahora en adelante. Las ya emitidas conservan los términos y
 el PDF con que se emitieron.

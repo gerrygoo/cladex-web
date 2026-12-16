@@ -93,7 +93,9 @@ y no cuenta en Pronóstico.
    escribe en el buscador y haz clic en **Buscar**.
 3. Escribe la cantidad de cada producto. Para quitar uno, haz clic en **Quitar**.
 4. Elige el **Margen**: uno de los predeterminados de la familia u **Otro margen**.
-5. Si los términos de ese tipo llevan tiempo de entrega, escríbelo.
+5. Si los términos de ese tipo llevan tiempo de entrega, escríbelo. Si un administrador le
+   puso un [tiempo de entrega predeterminado](administracion.md#cambiar-un-tipo-de-cotización),
+   ya viene escrito y lo puedes cambiar.
 6. Los precios se recalculan solos al cambiar el margen o una cantidad. Revísalos y haz
    clic en **Generar PDF**.
 
@@ -140,7 +142,9 @@ PDF. Las de un lead también aparecen en su página.
    precio: el otro se calcula solo y los precios salen exactos con el que escribiste. Si
    los productos de Alumoclad de la lista tienen distinto costo por kg, solo se puede
    escribir el margen. El PDF no muestra el margen ni el precio por kg.
-4. Si los términos de ese tipo llevan tiempo de entrega, escríbelo.
+4. Si los términos de ese tipo llevan tiempo de entrega, escríbelo. Si un administrador le
+   puso un [tiempo de entrega predeterminado](administracion.md#cambiar-un-tipo-de-cotización),
+   ya viene escrito y lo puedes cambiar.
 5. Revisa **Para** (desde un lead ya viene su nombre). Los precios se recalculan solos al
    cambiar el margen o una cantidad.
 6. Haz clic en **Generar PDF**. Si es para un lead, queda en su historial (y cuenta como

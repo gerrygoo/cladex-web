@@ -1008,9 +1008,6 @@ func (q *Quotes) Builder(w http.ResponseWriter, r *http.Request) {
 // message can't be made to say anything else.
 var duplicatedFolio = regexp.MustCompile(`^Q[A-Z]+[0-9]{4,}(-R[0-9]+)?$`)
 
-// maxDeliveryTime caps the free-text delivery time, which is printed on the PDF.
-const maxDeliveryTime = 120
-
 // takeTermsInputs reads the builder form's per-quote inputs onto quote for this request
 // (the caller decides whether to save them): the delivery time and currency when the
 // series' terms hold their tokens, and the validity date for a free-lines-only series.
@@ -1018,8 +1015,8 @@ const maxDeliveryTime = 120
 func takeTermsInputs(r *http.Request, quote *store.Quote) {
 	if store.RequiresDeliveryTime(quote.SeriesTerms) {
 		v := strings.TrimSpace(r.FormValue("delivery_time"))
-		if runes := []rune(v); len(runes) > maxDeliveryTime {
-			v = string(runes[:maxDeliveryTime])
+		if runes := []rune(v); len(runes) > store.MaxDeliveryTime {
+			v = string(runes[:store.MaxDeliveryTime])
 		}
 		quote.DeliveryTime = v
 	}
