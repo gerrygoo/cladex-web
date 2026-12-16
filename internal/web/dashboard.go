@@ -89,6 +89,21 @@ func (d *Dashboard) render(w http.ResponseWriter, r *http.Request, m views.MisPe
 	for i := range open {
 		m.Items = append(m.Items, views.PendienteItem{Pendiente: &open[i]})
 	}
+	// The cobros vencidos of the user's own proyectos (#100), counted in Mexico City days.
+	overdue, err := d.store.ListReceivables(ctx, "", "", store.Filters{"estado": {store.ReceivableVencido}})
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	todayMX, _ := time.Parse("2006-01-02", m.Today)
+	for _, rc := range overdue {
+		due, err := time.Parse("2006-01-02", rc.States.DueOn)
+		late := int(todayMX.Sub(due).Hours() / 24)
+		if rc.UserID != user.ID || err != nil || late < 1 {
+			continue
+		}
+		m.Items = append(m.Items, views.PendienteItem{Cobro: &views.CobroVencido{Receivable: rc, DaysLate: late}})
+	}
 	done, err := d.store.CompletedPendientes(ctx, user.ID, time.Time{})
 	if err != nil {
 		serverError(w, r, err)

@@ -33,17 +33,39 @@ type MisPendientes struct {
 	BuildSHA string
 }
 
-// PendienteItem is one row of Mis pendientes: a seguimiento (Period) or a pendiente
-// libre (Pendiente).
+// PendienteItem is one row of Mis pendientes: a seguimiento (Period), a pendiente
+// libre (Pendiente) or a cobro vencido of one of the user's proyectos (Cobro).
 type PendienteItem struct {
 	Period    *store.SeguimientoPeriod
 	Pendiente *store.Pendiente
+	Cobro     *CobroVencido
+}
+
+// CobroVencido is a proyecto of the vendedor's whose días de crédito ran out with
+// something left to pay (#100): it shows until the cobro is complete.
+type CobroVencido struct {
+	store.Receivable
+	DaysLate int // calendar days since its vencimiento, 1 the day after
+}
+
+// CobroVencidoMuyAlta is from which day late a cobro vencido is Muy alta; before, Alta.
+const CobroVencidoMuyAlta = 8
+
+// Priority is Alta its first week late, Muy alta from then on.
+func (c CobroVencido) Priority() string {
+	if c.DaysLate >= CobroVencidoMuyAlta {
+		return store.PriorityMuyAlta
+	}
+	return store.PriorityAlta
 }
 
 // Priority is the row's priority key.
 func (it PendienteItem) Priority() string {
-	if it.Period != nil {
+	switch {
+	case it.Period != nil:
 		return it.Period.Priority()
+	case it.Cobro != nil:
+		return it.Cobro.Priority()
 	}
 	return it.Pendiente.Priority
 }
@@ -53,6 +75,9 @@ func (it PendienteItem) Priority() string {
 func (it PendienteItem) since() string {
 	if it.Period != nil {
 		return it.Period.OpenedAt.UTC().Format(time.RFC3339)
+	}
+	if it.Cobro != nil {
+		return it.Cobro.States.DueOn
 	}
 	if t, ok := parseStoredTime(it.Pendiente.CreatedAt); ok {
 		return t.UTC().Format(time.RFC3339)
@@ -104,6 +129,14 @@ func closedReasonText(reason string) string {
 		return "por cambio de etapa"
 	}
 	return ""
+}
+
+// calendarDaysLateText is n calendar days late in words.
+func calendarDaysLateText(n int) string {
+	if n == 1 {
+		return "1 día"
+	}
+	return strconv.Itoa(n) + " días"
 }
 
 // daysLateText is n weekdays late in words.

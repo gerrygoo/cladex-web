@@ -9,13 +9,18 @@ Los administradores también tienen **Equipo**, con el seguimiento de cada quien
 
 ## Mis pendientes
 
-Una sola lista con dos tipos de pendientes:
+Una sola lista con tres tipos de pendientes:
 
 - **Seguimientos**: los [[prospecto|prospectos]] tuyos cuyo día de *Próximo seguimiento*
   ya pasó sin que nadie registrara nada en el proyecto. Aparecen solos al empezar el
   siguiente día hábil (sábado y domingo no cuentan), aunque tengas apagados los avisos por
   correo. Cada uno dice **Seguimiento de** y el folio del proyecto (haz clic para abrirlo),
   el cliente, la **Fecha** de seguimiento y el **Atraso** en días hábiles.
+- **Cobros vencidos**: los proyectos en los que eres el vendedor cuyos días de crédito ya
+  vencieron sin que el cliente pague todo. Aparecen solos desde el día siguiente al
+  vencimiento. Cada uno dice **Cobro vencido**, el folio del proyecto (haz clic para abrir
+  su **Cobro**), el cliente y el **Saldo** con su moneda; la **Fecha** en que venció y el
+  **Atraso** en días naturales. Un proyecto de contado nunca aparece.
 - **Pendientes libres**: lo que tú escribes, como *Mandarle al contador los estados de
   cuenta*. Muestran la descripción y la **Fecha** en que lo agregaste.
 
@@ -33,7 +38,8 @@ Cada pendiente tiene una de cuatro prioridades, con su color:
 Los seguimientos la toman solos según su atraso y no se puede cambiar: **Media** el
 primer día hábil, **Alta** el segundo y **Muy alta** del tercero en adelante. La de un
 pendiente libre la eliges tú y la cambias cuando quieras en su lista desplegable; se
-guarda al elegirla.
+guarda al elegirla. Los cobros vencidos son **Alta** del día 1 al 7 de atraso y **Muy
+alta** del día 8 en adelante.
 
 La lista va de mayor a menor prioridad. Haz clic en el encabezado **Prioridad** para
 verla de menor a mayor, y otra vez para regresar. Dentro de la misma prioridad, el más
@@ -56,6 +62,8 @@ que quieras.
   [comenta el proyecto](proyectos.md#comentar-un-proyecto), le pone una
   [nueva fecha de seguimiento](proyectos.md#anotar-el-seguimiento) o el proyecto deja de
   ser prospecto (por ejemplo, porque llegó la orden de compra o se perdió).
+- **Un cobro vencido** tampoco: se quita solo cuando se registra el cobro completo. Un
+  pago parcial lo deja en la lista con el saldo que falta. No pasa a Completados.
 
 ### Completados
 

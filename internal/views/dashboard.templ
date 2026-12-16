@@ -36,7 +36,7 @@ templ MisPendientesSection(m MisPendientes) {
 	>
 		<section class="pendientes-list" aria-labelledby="pendientes-titulo">
 			<h2 id="pendientes-titulo" class="visually-hidden">Lista de pendientes</h2>
-			<p class="hint">Los seguimientos vencidos de tus proyectos aparecen solos y se completan solos al comentar el proyecto, ponerle una nueva fecha o cambiarlo de etapa. Tus pendientes libres solo los ves tú.</p>
+			<p class="hint">Los seguimientos vencidos de tus proyectos aparecen solos y se completan solos al comentar el proyecto, ponerle una nueva fecha o cambiarlo de etapa. Los cobros vencidos de tus proyectos aparecen solos y se quitan cuando el cliente paga todo. Tus pendientes libres solo los ves tú.</p>
 			{{ lv := ListView{Base: "/", Sort: "prioridad", Dir: m.Dir} }}
 			<div class="table-scroll">
 				<table class="pendientes-table">
@@ -58,6 +58,8 @@ templ MisPendientesSection(m MisPendientes) {
 						for _, it := range m.Items {
 							if it.Period != nil {
 								@seguimientoRow(*it.Period)
+							} else if it.Cobro != nil {
+								@cobroVencidoRow(*it.Cobro)
 							} else {
 								@pendienteRow(*it.Pendiente, m.Dir)
 							}
@@ -137,6 +139,22 @@ templ seguimientoRow(p store.SeguimientoPeriod) {
 		</td>
 		<td>{ dateText(p.Day) }</td>
 		<td>{ daysLateText(p.DaysLate) }</td>
+		<td><small class="hint">Automático</small></td>
+	</tr>
+}
+
+// cobroVencidoRow is a cobro vencido of one of the vendedor's proyectos (#100); it
+// opens the proyecto's Cobro and goes away once it is paid in full.
+templ cobroVencidoRow(c CobroVencido) {
+	<tr>
+		<td><span class={ priorityClass(c.Priority()) }>{ priorityText(c.Priority()) }</span></td>
+		<td>
+			Cobro vencido · <a href={ templ.URL(projectPath(c.Folio) + "#cobro") }>{ store.ProjectLabel(c.Folio, c.Name) }</a>{ " · " + c.CustomerName }
+			<br/>
+			<small>Saldo { c.Balance().String() } { c.Currency }</small>
+		</td>
+		<td>Venció el { dateText(c.States.DueOn) }</td>
+		<td>{ calendarDaysLateText(c.DaysLate) }</td>
 		<td><small class="hint">Automático</small></td>
 	</tr>
 }

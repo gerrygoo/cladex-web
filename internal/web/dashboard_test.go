@@ -382,3 +382,83 @@ func TestCompletadosToggle(t *testing.T) {
 	}
 	assertContains(t, get(ana), "Ocultar pendientes completados", "Pendiente 6")
 }
+
+// A vendedor's Mis pendientes lists the cobros vencidos of their own proyectos (#100):
+// from the day after the vencimiento, Alta the first week and Muy alta from day 8, never
+// for Contado, never someone else's, and gone once paid in full.
+func TestMisPendientesCobroVencido(t *testing.T) {
+	f := newDashboardFixture(t)
+	ctx := context.Background()
+	s := f.a.store
+	ana := createTestUser(t, f.a, "ana", "vendedor", "hunter2")
+	beto := createTestUser(t, f.a, "beto", "vendedor", "hunter2")
+	emsa, _ := s.CreateCustomer(ctx, store.Customer{Name: "EMSA"})
+	// enCurso makes a proyecto of userID's en curso, invoiced invoicedAgo days back, on
+	// credit days of credit (0: Contado), worth $1,160.00 with IVA.
+	enCurso := func(userID int64, invoicedAgo, credit int) (folio string, projectID int64) {
+		t.Helper()
+		folio = f.prospecto(t, userID, emsa, mxDay(3), 50, 1_000_00)
+		p, err := s.ProjectByFolio(ctx, folio)
+		if err != nil || p == nil {
+			t.Fatal(err)
+		}
+		if err := s.ReceiveOC(ctx, p.ID, userID, store.OC{Number: "OC-" + folio, Date: mxDay(-50).Format("2006-01-02")}, nil, ""); err != nil {
+			t.Fatal(err)
+		}
+		if credit > 0 {
+			if err := s.SetCreditTerms(ctx, p.ID, userID, credit); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f.exec(t, `UPDATE projects SET invoice_ref = ?, invoice_date = ? WHERE id = ?`, "F-"+folio, mxDay(-invoicedAgo).Format("2006-01-02"), p.ID)
+		return folio, p.ID
+	}
+	late10, late10ID := enCurso(ana, 40, 30)
+	late3, _ := enCurso(ana, 33, 30)
+	contado, _ := enCurso(ana, 40, 0)
+	notDue, _ := enCurso(ana, 20, 30)
+	betos, _ := enCurso(beto, 40, 30)
+
+	get := func(user int64) string {
+		t.Helper()
+		rec := doForm(t, f.a, user, f.d.MisPendientes, "GET", "/", nil, nil, false)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET / = %d", rec.Code)
+		}
+		return rec.Body.String()
+	}
+	row := func(folio string) string {
+		return `Cobro vencido · <a href="/proyectos/` + folio + `#cobro">` + folio + `</a> · EMSA`
+	}
+	body := get(ana)
+	assertContains(t, body, row(late10), row(late3), "Saldo $1,160.00 MXN",
+		"Venció el "+mxDay(-10).Format("02/01/2006"), "<td>10 días</td>", "<td>3 días</td>")
+	for _, folio := range []string{contado, notDue, betos} {
+		if strings.Contains(body, row(folio)) {
+			t.Errorf("Ana sees %s's cobro", folio)
+		}
+	}
+	// Muy alta (10 days late) sorts before Alta (3 days).
+	if i, j := strings.Index(body, row(late10)), strings.Index(body, row(late3)); i > j {
+		t.Error("the 10 days late cobro should come first")
+	}
+	if !strings.Contains(body[:strings.Index(body, row(late10))], `prioridad-muy_alta">Muy alta`) ||
+		!strings.Contains(body[strings.Index(body, row(late10)):strings.Index(body, row(late3))], `prioridad-alta">Alta`) {
+		t.Error("want Muy alta at 10 days and Alta at 3")
+	}
+	if !strings.Contains(get(beto), row(betos)) {
+		t.Error("Beto doesn't see his own cobro vencido")
+	}
+
+	// A partial payment keeps it, with what is left; the rest takes it off.
+	if err := s.RecordPayment(ctx, late10ID, ana, 160_00, mxDay(-1).Format("2006-01-02"), "03", nil); err != nil {
+		t.Fatal(err)
+	}
+	assertContains(t, get(ana), row(late10), "Saldo $1,000.00 MXN")
+	if err := s.RecordPayment(ctx, late10ID, ana, 1_000_00, mxDay(0).Format("2006-01-02"), "03", nil); err != nil {
+		t.Fatal(err)
+	}
+	if body := get(ana); strings.Contains(body, row(late10)) || !strings.Contains(body, row(late3)) {
+		t.Error("paid in full: its cobro should be gone, the other one kept")
+	}
+}
