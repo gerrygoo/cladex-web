@@ -54,6 +54,7 @@ var pageDefs = []pageDef{
 	{"productos", "productos.md", "Productos", false},
 	{"facturas", "facturas.md", "Facturas", false},
 	{"flujo-de-efectivo", "flujo-de-efectivo.md", "Flujo de efectivo", true},
+	{"gastos", "gastos.md", "Gastos", false},
 	{"documentos", "documentos.md", "Documentos oficiales", false},
 	{"administracion", "administracion.md", "Administración", true},
 	{"glosario", "glosario.md", "Glosario", false},

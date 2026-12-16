@@ -64,6 +64,7 @@ func NewMux(build Build, staticFS fs.FS, guide *guia.Guide, db *store.Store, coo
 	purchaseOrders.watermark = build.Env.Watermark()
 	facturas := NewFacturas(db, fact, logger)
 	users := NewUsers(db)
+	gastos := NewGastos(db)
 	settings := NewSettings(db)
 	settings.facturacion = build.Facturacion
 	settings.notificaciones = build.Notificaciones
@@ -213,6 +214,10 @@ func NewMux(build Build, staticFS fs.FS, guide *guia.Guide, db *store.Store, coo
 	// Cuentas por pagar (#94): only admins see and record them.
 	mux.Handle("GET /cuentas-por-pagar", admin(payables.List))
 	mux.Handle("GET /cuentas-por-cobrar", admin(facturas.CuentasPorCobrar))
+	// Gastos de operación (#96): every user uploads them and sees everyone's.
+	mux.Handle("GET /gastos", authed(gastos.List))
+	mux.Handle("POST /gastos", authed(gastos.Subir))
+	mux.Handle("GET /gastos/{id}/{tipo}", authed(gastos.Archivo))
 	// Flujo de efectivo (#95): both cuentas in one list, admins only.
 	mux.Handle("GET /flujo-de-efectivo", admin(facturas.FlujoDeEfectivo))
 	mux.Handle("GET /flujo-de-efectivo/excel", admin(facturas.FlujoDeEfectivoExcel))

@@ -1,6 +1,6 @@
 # Gastos de operación
 
-Design for #96, started 2026-12-15; G1 (the permission) built. Cladex's operating
+Design for #96, started 2026-12-15; G1 (the permission) built and deployed. Cladex's operating
 expenses (gasolina, alimentos, casetas, hospedaje, otros) uploaded with their CFDI XML,
 validated on upload, approved, reembolsados and closed by month, and fed into the flujo
 de efectivo (#95, [flujo-de-efectivo.md](flujo-de-efectivo.md)) as Gastos de operación,
@@ -17,20 +17,18 @@ apart from the costo de venta (cuentas por pagar, #94).
    the migration: an admin gives it to the three people the issue names.
    A gasto uploaded by someone with the flag is approved on upload.
 
-## Open questions (for Gerry)
-
-- **Month close.** The issue closes each month at 11:59 p.m. Mexico City on its last
-  day. Proposed: a closed month is derived (a month is closed once its last day has
-  passed in Mexico City), not a job flipping a flag, so nothing can fail to run; the
-  reminder two days before is a job on the existing runner (#19).
-- **SAT checks.** Reuse #94's SAT validity check (Facturoporti) and the EFOS list, as on
-  supplier facturas: run on upload, re-checked like those.
-- **"Pedir refacturación".** A pendiente of priority muy alta in Mis pendientes (#72)
-  for whoever uploaded or tried to upload, completed when the corrected XML arrives.
-  Needs a place to keep a rejected upload's reason when nothing was saved (cases a, b,
-  c cancelled): proposed, a `gasto_intentos` row that the pendiente points at.
-- **Validation inputs.** Cladex's RFC, razón social, código postal and régimen fiscal
-  come from the emisor configuration facturación already has.
+2. **A month closes by the calendar, not by a job.** A month is closed once its last day
+   has passed in Mexico City (from 00:00 of the 1st of the next month), derived on every
+   read, so nothing can fail to run. The reminder two days before the close is a job on
+   the existing runner (#19). (Agreed 2026-12-15.)
+3. **SAT checks are #94's**, as they are: the SAT's validity of the CFDI (Facturoporti)
+   and the EFOS list, on upload and re-checked like supplier facturas. (Agreed.)
+4. **A refused upload is kept as an attempt.** Cases a and b (Cladex's data wrong, PPD)
+   and c when cancelled save nothing as a gasto; each attempt is a row with its reason,
+   and the "Pedir refacturación" pendiente (priority muy alta, Mis pendientes #72)
+   points at it, completing itself when the corrected XML is uploaded. (Agreed.)
+5. Cladex's RFC, razón social, código postal and régimen fiscal for check a come from
+   the emisor configuration facturación already has.
 
 ## Slices
 

@@ -20,6 +20,7 @@ parte de este manual que la explica.
 | [Órdenes de compra a proveedor](ordenes-de-compra.md) | Generar la orden de compra al proveedor desde el proyecto, ver el PDF, confirmar y descargar, revisiones |
 | [Facturas](facturas.md) | Timbrar la factura de un proyecto y su comprobante de pago, descargar XML y PDF, sustituir y cancelar |
 | [Productos](productos.md) | Buscar, dar de alta y editar productos; cómo se calcula cada precio; conversiones de unidades |
+| [Gastos](gastos.md) | Subir los gastos de operación con su factura (XML), aprobarlos y verlos por mes |
 | [Documentos oficiales](documentos.md) | Ver y descargar fichas técnicas, presentaciones y material de capacitación |
 :::admin
 | [Flujo de efectivo](flujo-de-efectivo.md) | Lo que va a entrar de los clientes y lo que va a salir a los proveedores, en una sola lista (solo administradores) |

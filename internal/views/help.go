@@ -45,6 +45,7 @@ const (
 	HelpCuentasPorPagar       HelpTopic = "/ayuda/ordenes-de-compra#cuentas-por-pagar"
 	HelpCuentasPorCobrar      HelpTopic = "/ayuda/facturas#cuentas-por-cobrar"
 	HelpFlujoDeEfectivo       HelpTopic = "/ayuda/flujo-de-efectivo"
+	HelpGastos                HelpTopic = "/ayuda/gastos"
 
 	// Admin-only screens link to the admin-only guide page.
 	HelpAjustes        HelpTopic = "/ayuda/administracion#márgenes"

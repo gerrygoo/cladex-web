@@ -1,0 +1,126 @@
+package views
+
+import (
+	"strconv"
+
+	"github.com/gerrygoo/cladex-web/internal/store"
+)
+
+// GastosListPage is Gastos (#96): every user uploads a gasto de operación with its
+// factura's XML, and sees everyone's, one month at a time.
+templ GastosListPage(p GastosPage, user *NavUser) {
+	@Layout("Gastos", user) {
+		<div class="page-title">
+			<h1>Gastos</h1>
+			@HelpLink(HelpGastos)
+		</div>
+		<p>Los gastos de operación de CLADEX (gasolina, comidas, casetas, hospedaje…) con su factura. Todo se toma del XML: solo eliges la categoría y cómo pagaste.</p>
+		if p.Saved {
+			@Flash("Gasto guardado.")
+		}
+		@FormError(p.Error)
+		<details open?={ p.Error != "" } id="subir-gasto">
+			<summary>Subir un gasto</summary>
+			<form method="post" action="/gastos" enctype="multipart/form-data" class="stage-form">
+				<label>
+					XML de la factura (obligatorio)
+					<input type="file" name="xml" accept=".xml,text/xml,application/xml" required/>
+				</label>
+				<label>
+					PDF de la factura (opcional)
+					<input type="file" name="pdf" accept=".pdf,application/pdf"/>
+				</label>
+				<label>
+					Categoría
+					<select name="categoria" required>
+						<option value="">Elige…</option>
+						for _, c := range store.GastoCategorias {
+							<option value={ c } selected?={ c == p.Form.Categoria }>{ store.GastoCategoriaLabels[c] }</option>
+						}
+					</select>
+				</label>
+				<label>
+					¿Cómo pagaste?
+					<select name="pagado_con" required>
+						<option value="">Elige…</option>
+						for _, c := range store.GastoPagos {
+							<option value={ c } selected?={ c == p.Form.PagadoCon }>{ store.GastoPagoLabels[c] }</option>
+						}
+					</select>
+				</label>
+				<label>
+					Comentario (opcional)
+					<textarea name="comentario" rows="2" maxlength={ strconv.Itoa(store.MaxGastoComment) } placeholder="Desayuno en Querétaro, visita a Copperclad y clientes">{ p.Form.Comentario }</textarea>
+				</label>
+				if p.Approver {
+					<p class="hint">Tus gastos se aprueban solos.</p>
+				} else {
+					<p class="hint">Tu gasto queda pendiente hasta que alguien con permiso lo apruebe.</p>
+				}
+				<button type="submit">Subir gasto</button>
+			</form>
+		</details>
+		<h2>{ p.MonthText() }</h2>
+		<nav aria-label="Cambiar de mes" class="filter-links">
+			<a href={ templ.URL("/gastos?mes=" + p.PrevMonth()) }>← Mes anterior</a>
+			if next := p.NextMonth(); next != "" {
+				<a href={ templ.URL("/gastos?mes=" + next) }>Mes siguiente →</a>
+			}
+		</nav>
+		if p.Closed() {
+			<p class="hint">Este mes ya cerró. Solo quien tiene permiso para aprobar gastos puede subir una factura olvidada de este mes.</p>
+		}
+		if len(p.Rows) == 0 {
+			<p>No hay gastos en este mes.</p>
+		} else {
+			<div class="table-scroll">
+				<table class="forecast-table">
+					<thead>
+						<tr>
+							<th scope="col">Fecha</th>
+							<th scope="col">Subió</th>
+							<th scope="col">Categoría</th>
+							<th scope="col">Emisor</th>
+							<th scope="col">Concepto</th>
+							<th scope="col" class="num">Subtotal</th>
+							<th scope="col" class="num">IVA</th>
+							<th scope="col" class="num">Total</th>
+							<th scope="col">Cómo se pagó</th>
+							<th scope="col">Estado</th>
+							<th scope="col">Comentario</th>
+							<th scope="col">Archivos</th>
+						</tr>
+					</thead>
+					<tbody data-announce={ countAnnouncement(len(p.Rows), "gasto", "gastos") }>
+						for _, g := range p.Rows {
+							<tr id={ "g-" + strconv.FormatInt(g.ID, 10) }>
+								<th scope="row">{ dateText(g.IssuedOn) }</th>
+								<td>{ g.CreatedByName }</td>
+								<td>{ store.GastoCategoriaLabels[g.Categoria] }</td>
+								<td>
+									{ g.EmisorNombre }
+									<br/>
+									<small>{ g.EmisorRFC }</small>
+								</td>
+								<td>{ g.Concepto }</td>
+								<td class="num">{ g.Subtotal.String() }</td>
+								<td class="num">{ g.IVA.String() }</td>
+								<td class="num">{ payableAmount(g.Total, g.Moneda) }</td>
+								<td>{ store.GastoPagoLabels[g.PagadoCon] }</td>
+								<td>{ store.GastoStatusLabels[g.Status] }</td>
+								<td>{ g.Comentario }</td>
+								<td>
+									<a href={ templ.URL(gastoPath(g.ID, "xml") + "?descargar=1") }>XML<span class="visually-hidden">{ " del gasto de " + g.EmisorNombre }</span></a>
+									if g.PDFName != "" {
+										{ " · " }
+										<a href={ templ.URL(gastoPath(g.ID, "pdf")) } target="_blank" rel="noopener">PDF<span class="visually-hidden">{ " del gasto de " + g.EmisorNombre + " (se abre en otra pestaña)" }</span></a>
+									}
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	}
+}
