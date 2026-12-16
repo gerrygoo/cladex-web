@@ -2,16 +2,17 @@ package views
 
 import "github.com/gerrygoo/cladex-web/internal/store"
 
-// CashFlowListPage is Flujo de efectivo (#95, admins): the cuentas por cobrar and por
-// pagar in one list, Vencido from both sides first, then by vencimiento; amounts are the
-// facturas', with their retenciones, in their own moneda, never converted.
+// CashFlowListPage is Flujo de efectivo (#95, admins), in three blocks: the cuentas por
+// cobrar, the cuentas por pagar (each Vencido first, then by vencimiento, with its
+// total), and the Flujo where they cross: totals, saldo en bancos and the summary by week
+// and month. Amounts are the facturas', in their own moneda, never converted.
 templ CashFlowListPage(p CashFlowPage, user *NavUser) {
 	@Layout("Flujo de efectivo", user) {
 		<div class="page-title">
 			<h1>Flujo de efectivo</h1>
 			@HelpLink(HelpFlujoDeEfectivo)
 		</div>
-		<p>Lo que va a entrar de los clientes y lo que va a salir a los proveedores, con los montos de las facturas. Para registrar un pago, abre la cuenta.</p>
+		<p>Lo que va a entrar de los clientes, lo que va a salir a los proveedores y cómo se cruzan, con los montos de las facturas. Para registrar un pago, abre la cuenta.</p>
 		<form method="get" action="/flujo-de-efectivo" class="filters">
 			<label>
 				Periodo
@@ -53,91 +54,124 @@ templ CashFlowListPage(p CashFlowPage, user *NavUser) {
 				<a href="/flujo-de-efectivo">Quitar filtros</a>
 			}
 		</form>
-		<p><a href={ templ.URL(p.ExcelHref()) } download>Exportar a Excel</a> <small>con los filtros aplicados, el detalle y el resumen por semana y por mes.</small></p>
-		if p.PendingInvoices > 0 {
-			<div class="notice warning">
-				<p>
-					{ pendingInvoicesText(p.PendingInvoices) }
-					<a href="/cuentas-por-pagar?estado=Pendiente+de+factura">Ver cuáles</a>
-				</p>
-			</div>
-		}
-		@cashFlowBalances(p)
-		@cashFlowSummaries(p)
-		<h2>Detalle</h2>
-		if len(p.Lines) == 0 {
-			if p.HasFilters() {
-				<p>Ninguna cuenta coincide con el filtro.</p>
-			} else {
-				<p>No hay nada por cobrar ni por pagar.</p>
+		<p><a href={ templ.URL(p.ExcelHref()) } download>Exportar a Excel</a> <small>con los filtros aplicados: las cuentas por cobrar, las cuentas por pagar y el resumen por semana y por mes.</small></p>
+		@cashFlowBlock(p, p.Block(store.CashFlowCobrar))
+		@cashFlowBlock(p, p.Block(store.CashFlowPagar))
+		<section id="flujo" aria-labelledby="flujo-titulo">
+			<h2 id="flujo-titulo">Flujo</h2>
+			<p>Donde se cruzan: lo que entra menos lo que sale, por semana y por mes, con el saldo en bancos.</p>
+			if tot := p.Totals(); len(tot) > 0 {
+				<div class="table-scroll">
+					<table class="forecast-table">
+						<thead>
+							<tr>
+								<th scope="col">Moneda</th>
+								<th scope="col" class="num">Por cobrar</th>
+								<th scope="col" class="num">Por pagar</th>
+								<th scope="col" class="num">Neto</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, t := range tot {
+								<tr>
+									<th scope="row">{ t.Moneda }</th>
+									<td class="num">{ payableAmount(t.Cobrar, t.Moneda) }</td>
+									<td class="num">{ payableAmount(t.Pagar, t.Moneda) }</td>
+									<td class="num"><strong>{ payableAmount(t.Neto(), t.Moneda) }</strong></td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
 			}
-		} else {
-			<div class="table-scroll">
-				<table class="forecast-table cash-flow">
-					<thead>
-						<tr>
-							<th scope="col">Tipo</th>
-							<th scope="col">Cliente o proveedor</th>
-							<th scope="col">Proyecto</th>
-							<th scope="col">Factura</th>
-							<th scope="col">Moneda</th>
-							<th scope="col" class="num">Total</th>
-							<th scope="col" class="num">Ret. ISR</th>
-							<th scope="col" class="num">Ret. IVA</th>
-							<th scope="col" class="num">Saldo</th>
-							<th scope="col">Vencimiento</th>
-							<th scope="col">Estado</th>
-						</tr>
-					</thead>
-					if over := p.Overdue(); len(over) > 0 {
-						<tbody>
-							<tr class="group">
-								<th scope="rowgroup" colspan="11">Vencido</th>
-							</tr>
-							for _, l := range over {
-								@cashFlowRow(l)
-							}
-						</tbody>
-					}
-					if next := p.Upcoming(); len(next) > 0 {
-						<tbody>
-							<tr class="group">
-								<th scope="rowgroup" colspan="11">Por vencimiento</th>
-							</tr>
-							for _, l := range next {
-								@cashFlowRow(l)
-							}
-						</tbody>
-					}
-					<tfoot>
-						for _, t := range p.Totals() {
-							<tr>
-								<th scope="row" colspan="8">{ "Por cobrar en " + t.Moneda }</th>
-								<td class="num">{ payableAmount(t.Cobrar, t.Moneda) }</td>
-								<td colspan="2"></td>
-							</tr>
-							<tr>
-								<th scope="row" colspan="8">{ "Por pagar en " + t.Moneda }</th>
-								<td class="num">{ payableAmount(t.Pagar, t.Moneda) }</td>
-								<td colspan="2"></td>
-							</tr>
-							<tr>
-								<th scope="row" colspan="8">{ "Neto en " + t.Moneda }</th>
-								<td class="num"><strong>{ payableAmount(t.Neto(), t.Moneda) }</strong></td>
-								<td colspan="2"></td>
-							</tr>
-						}
-					</tfoot>
-				</table>
-			</div>
-			<p><small>Montos de las facturas, con IVA y con las retenciones ya descontadas del total y del saldo: es lo que entra o sale del banco. Los dólares no se convierten a pesos.</small></p>
-		}
+			@cashFlowBalances(p)
+			@cashFlowSummaries(p)
+		</section>
+		<p><small>Montos de las facturas, con IVA y con las retenciones ya descontadas del total y del saldo: es lo que entra o sale del banco. Los dólares no se convierten a pesos.</small></p>
 	}
 }
 
-templ cashFlowRow(l store.CashFlowLine) {
+// cashFlowBlock is one side of the page, Cuentas por cobrar or por pagar: its lines,
+// Vencido first, and its total per moneda. A side the Tipo filter leaves out says so.
+templ cashFlowBlock(p CashFlowPage, b CashFlowBlock) {
+	<section id={ b.ID() } aria-labelledby={ b.ID() + "-titulo" }>
+		<h2 id={ b.ID() + "-titulo" }>{ b.Title() }</h2>
+		if !b.Shown {
+			<p>Oculto por el filtro de tipo.</p>
+		} else {
+			if b.Kind == store.CashFlowPagar && p.PendingInvoices > 0 {
+				<div class="notice warning">
+					<p>
+						{ pendingInvoicesText(p.PendingInvoices) }
+						<a href="/cuentas-por-pagar?estado=Pendiente+de+factura">Ver cuáles</a>
+					</p>
+				</div>
+			}
+			if len(b.Lines) == 0 {
+				<p>{ b.EmptyText(p.HasFilters()) }</p>
+			} else {
+				<div class="table-scroll">
+					<table class="forecast-table cash-flow">
+						<thead>
+							<tr>
+								<th scope="col">
+									if b.Kind == store.CashFlowCobrar {
+										Cliente
+									} else {
+										Proveedor
+									}
+								</th>
+								<th scope="col">Proyecto</th>
+								<th scope="col">Factura</th>
+								<th scope="col">Moneda</th>
+								<th scope="col" class="num">Total</th>
+								if b.Retenciones() {
+									<th scope="col" class="num">Ret. ISR</th>
+									<th scope="col" class="num">Ret. IVA</th>
+								}
+								<th scope="col" class="num">Saldo</th>
+								<th scope="col">Vencimiento</th>
+								<th scope="col">Estado</th>
+							</tr>
+						</thead>
+						if over := b.Overdue(); len(over) > 0 {
+							<tbody>
+								<tr class="group">
+									<th scope="rowgroup" colspan={ b.colspan() }>Vencido</th>
+								</tr>
+								for _, l := range over {
+									@cashFlowRow(l, b.Retenciones())
+								}
+							</tbody>
+						}
+						if next := b.Upcoming(); len(next) > 0 {
+							<tbody>
+								<tr class="group">
+									<th scope="rowgroup" colspan={ b.colspan() }>Por vencimiento</th>
+								</tr>
+								for _, l := range next {
+									@cashFlowRow(l, b.Retenciones())
+								}
+							</tbody>
+						}
+						<tfoot>
+							for _, t := range b.Totals() {
+								<tr>
+									<th scope="row" colspan={ b.totalSpan() }>{ b.TotalLabel() + " en " + t.Moneda }</th>
+									<td class="num"><strong>{ payableAmount(t.Saldo, t.Moneda) }</strong></td>
+									<td colspan="2"></td>
+								</tr>
+							}
+						</tfoot>
+					</table>
+				</div>
+			}
+		}
+	</section>
+}
+
+templ cashFlowRow(l store.CashFlowLine, retenciones bool) {
 	<tr>
-		<td>{ store.CashFlowKinds[l.Kind] }</td>
 		<td class="customer">{ l.Party }</td>
 		<th scope="row"><a href={ templ.URL(projectPath(l.ProjectFolio)) }>{ l.ProjectLabel }</a></th>
 		<td>
@@ -149,8 +183,10 @@ templ cashFlowRow(l store.CashFlowLine) {
 		</td>
 		<td>{ l.Currency }</td>
 		<td class="num">{ l.Total.String() }</td>
-		<td class="num">{ cashFlowRetencion(l.RetencionISR) }</td>
-		<td class="num">{ cashFlowRetencion(l.RetencionIVA) }</td>
+		if retenciones {
+			<td class="num">{ cashFlowRetencion(l.RetencionISR) }</td>
+			<td class="num">{ cashFlowRetencion(l.RetencionIVA) }</td>
+		}
 		<td class="num">{ payableAmount(l.Balance, l.Currency) }</td>
 		<td>{ cashFlowDueText(l) }</td>
 		<td>
@@ -167,7 +203,7 @@ templ cashFlowRow(l store.CashFlowLine) {
 // is old, the form to type a new one, and every one typed before.
 templ cashFlowBalances(p CashFlowPage) {
 	<section id="saldo-en-bancos" aria-labelledby="saldo-en-bancos-titulo">
-		<h2 id="saldo-en-bancos-titulo">Saldo en bancos</h2>
+		<h3 id="saldo-en-bancos-titulo">Saldo en bancos</h3>
 		if p.Saved {
 			<p role="status">Saldo guardado.</p>
 		}
@@ -241,7 +277,7 @@ templ cashFlowBalances(p CashFlowPage) {
 // moneda, with the projected closing balance when there is a saldo en bancos.
 templ cashFlowSummaries(p CashFlowPage) {
 	<section aria-labelledby="resumen-titulo">
-		<h2 id="resumen-titulo">Resumen</h2>
+		<h3 id="resumen-titulo">Resumen</h3>
 		if !p.Projects {
 			<p class="hint">Con el filtro de tipo o de estado, el resumen suma solo lo que se ve y no proyecta el saldo en bancos.</p>
 		}
@@ -249,7 +285,7 @@ templ cashFlowSummaries(p CashFlowPage) {
 			<p>Nada que resumir.</p>
 		}
 		for _, sum := range p.Summaries {
-			<h3>{ "Por semana, en " + sum.Moneda }</h3>
+			<h4>{ "Por semana, en " + sum.Moneda }</h4>
 			@cashFlowSummaryTable(sum, sum.Weeks, true)
 			<details>
 				<summary>{ "Por mes, en " + sum.Moneda }</summary>

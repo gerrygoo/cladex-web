@@ -61,8 +61,19 @@ func TestNewCashFlowPage(t *testing.T) {
 		t.Error("unknown filter values count as filters")
 	}
 	p := page("")
-	if len(p.Overdue()) != 1 || len(p.Upcoming()) != 3 || p.PendingInvoices != 2 {
-		t.Errorf("groups: %d overdue, %d upcoming", len(p.Overdue()), len(p.Upcoming()))
+	cobrar, pagar := p.Block(store.CashFlowCobrar), p.Block(store.CashFlowPagar)
+	if len(cobrar.Lines) != 2 || len(cobrar.Overdue()) != 0 || len(pagar.Overdue()) != 1 || len(pagar.Upcoming()) != 1 ||
+		!cobrar.Shown || !pagar.Shown || p.PendingInvoices != 2 {
+		t.Errorf("blocks: cobrar %+v, pagar %+v", cobrar, pagar)
+	}
+	if bt := pagar.Totals(); len(bt) != 1 || bt[0].Moneda != "MXN" || bt[0].Saldo != 500 {
+		t.Errorf("pagar totals: %+v", bt)
+	}
+	if bt := cobrar.Totals(); len(bt) != 2 || bt[0].Saldo != 1000 || bt[1].Moneda != "USD" || bt[1].Saldo != 50 {
+		t.Errorf("cobrar totals: %+v", bt)
+	}
+	if f := page("tipo=cobrar"); !f.Block(store.CashFlowCobrar).Shown || f.Block(store.CashFlowPagar).Shown {
+		t.Error("the Tipo filter doesn't hide the other block")
 	}
 	tot := p.Totals()
 	if len(tot) != 2 || tot[0].Moneda != "MXN" || tot[0].Cobrar != 1000 || tot[0].Pagar != 500 || tot[0].Neto() != 500 ||
@@ -106,9 +117,9 @@ func TestCashFlowPageProjection(t *testing.T) {
 func TestWriteCashFlowExcel(t *testing.T) {
 	cf := &store.CashFlow{PendingInvoices: 1, Lines: []store.CashFlowLine{
 		{Kind: store.CashFlowPagar, Party: "Cable Anti Robo", ProjectLabel: "QA0001", Document: "B-77", Currency: "MXN",
-			Total: 128_478, RetencionISR: 20, RetencionIVA: 30, Balance: 128_478, DueOn: "2026-12-01", State: store.ReceivableVencido},
+			Total: 128_478, Balance: 128_478, DueOn: "2026-12-01", State: store.ReceivableVencido},
 		{Kind: store.CashFlowCobrar, Party: "Grupo PEME", ProjectLabel: "QA0002", Document: "F-12", Currency: "USD",
-			Total: 50_000, Balance: 30_000, DueOn: "2026-12-22", State: store.ReceivableAlCorriente},
+			Total: 50_000, RetencionISR: 20, RetencionIVA: 30, Balance: 30_000, DueOn: "2026-12-22", State: store.ReceivableAlCorriente},
 	}}
 	balances := []store.BankBalance{{Moneda: "MXN", Amount: 100_000, AsOf: "2026-12-15"}}
 	v, _ := url.ParseQuery("periodo=8")
@@ -121,7 +132,7 @@ func TestWriteCashFlowExcel(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer x.Close()
-	if got := x.GetSheetList(); len(got) != 3 || got[0] != "Detalle" || got[1] != "Por semana" || got[2] != "Por mes" {
+	if got := x.GetSheetList(); len(got) != 4 || got[0] != "Por cobrar" || got[1] != "Por pagar" || got[2] != "Por semana" || got[3] != "Por mes" {
 		t.Fatalf("sheets %v", got)
 	}
 	cell := func(sheet, name string) string {
@@ -141,15 +152,27 @@ func TestWriteCashFlowExcel(t *testing.T) {
 		return v
 	}
 	for _, c := range []struct{ sheet, cell, want string }{
-		{"Detalle", "A2", "Al 16/12/2026 · Periodo: Próximas 8 semanas"},
-		{"Detalle", "A4", "Grupo"},
-		{"Detalle", "A5", "Vencido"},
-		{"Detalle", "C5", "Cable Anti Robo"},
-		{"Detalle", "J5", "1,284.78"},
-		{"Detalle", "H5", "0.20"},
-		{"Detalle", "K5", "01/12/2026"},
-		{"Detalle", "A6", "Por vencimiento"},
-		{"Detalle", "F6", "USD"},
+		{"Por cobrar", "A1", "Cuentas por cobrar"},
+		{"Por cobrar", "A2", "Al 16/12/2026 · Periodo: Próximas 8 semanas"},
+		{"Por cobrar", "B4", "Cliente"},
+		{"Por cobrar", "G4", "Retención ISR"},
+		{"Por cobrar", "A5", "Por vencimiento"},
+		{"Por cobrar", "B5", "Grupo PEME"},
+		{"Por cobrar", "E5", "USD"},
+		{"Por cobrar", "G5", "0.20"},
+		{"Por cobrar", "I5", "300.00"},
+		{"Por cobrar", "J5", "22/12/2026"},
+		{"Por cobrar", "A7", "Total por cobrar en USD"},
+		{"Por cobrar", "I7", "300.00"},
+		{"Por pagar", "A1", "Cuentas por pagar"},
+		{"Por pagar", "B4", "Proveedor"},
+		{"Por pagar", "G4", "Saldo"},
+		{"Por pagar", "A5", "Vencido"},
+		{"Por pagar", "B5", "Cable Anti Robo"},
+		{"Por pagar", "G5", "1,284.78"},
+		{"Por pagar", "H5", "01/12/2026"},
+		{"Por pagar", "A7", "Total por pagar en MXN"},
+		{"Por pagar", "A9", "1 orden de compra confirmada todavía no tiene la factura del proveedor; no entra al flujo hasta que se suba."},
 		{"Por semana", "A4", "Pesos (MXN)"},
 		{"Por semana", "A5", "Saldo en bancos: $1,000.00 MXN, actualizado el 15/12/2026"},
 		{"Por semana", "G6", "Saldo al cierre"},
@@ -162,7 +185,7 @@ func TestWriteCashFlowExcel(t *testing.T) {
 			t.Errorf("%s!%s = %q, want %q", c.sheet, c.cell, got, c.want)
 		}
 	}
-	if got := raw("Detalle", "J5"); got != "1284.78" {
+	if got := raw("Por pagar", "G5"); got != "1284.78" {
 		t.Errorf("saldo is not a number: %q", got)
 	}
 	if name := CashFlowExcelName("2026-12-16"); name != "flujo-de-efectivo-2026-12-16.xlsx" {

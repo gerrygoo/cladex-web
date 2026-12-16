@@ -164,17 +164,112 @@ func (p CashFlowPage) HasFilters() bool {
 	return p.Tipo != "" || p.Estado != "" || p.Moneda != "" || p.Periodo != ""
 }
 
-// Overdue and Upcoming split the lines into the Vencido group and the rest; the lines
-// are already Vencido first.
-func (p CashFlowPage) Overdue() []store.CashFlowLine {
-	i := slices.IndexFunc(p.Lines, func(l store.CashFlowLine) bool { return !l.Overdue() })
-	if i < 0 {
-		return p.Lines
-	}
-	return p.Lines[:i]
+// CashFlowBlock is one side of the page: the cuentas por cobrar or por pagar the filters
+// leave, Vencido first, with their saldos per moneda.
+type CashFlowBlock struct {
+	Kind  string
+	Lines []store.CashFlowLine
+	// Shown is false when the Tipo filter leaves this side out.
+	Shown bool
 }
 
-func (p CashFlowPage) Upcoming() []store.CashFlowLine { return p.Lines[len(p.Overdue()):] }
+// Block is the kind's side of the page (store.CashFlowCobrar or CashFlowPagar).
+func (p CashFlowPage) Block(kind string) CashFlowBlock {
+	b := CashFlowBlock{Kind: kind, Shown: p.Tipo == "" || p.Tipo == kind}
+	for _, l := range p.Lines {
+		if l.Kind == kind {
+			b.Lines = append(b.Lines, l)
+		}
+	}
+	return b
+}
+
+// Overdue and Upcoming split the block into the Vencido group and the rest; the lines
+// are already Vencido first.
+func (b CashFlowBlock) Overdue() []store.CashFlowLine {
+	i := slices.IndexFunc(b.Lines, func(l store.CashFlowLine) bool { return !l.Overdue() })
+	if i < 0 {
+		return b.Lines
+	}
+	return b.Lines[:i]
+}
+
+func (b CashFlowBlock) Upcoming() []store.CashFlowLine { return b.Lines[len(b.Overdue()):] }
+
+// Totals are the block's saldos per moneda (pesos first), never converted.
+func (b CashFlowBlock) Totals() []CashFlowBlockTotal {
+	var out []CashFlowBlockTotal
+	for _, m := range []string{"MXN", "USD"} {
+		t := CashFlowBlockTotal{Moneda: m}
+		n := 0
+		for _, l := range b.Lines {
+			if l.Currency == m {
+				n++
+				t.Saldo += l.Balance
+			}
+		}
+		if n > 0 {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// CashFlowBlockTotal is a block's saldo in one moneda.
+type CashFlowBlockTotal struct {
+	Moneda string
+	Saldo  money.Centavos
+}
+
+// Title is the block's heading; TotalLabel its total's, "Total por cobrar".
+func (b CashFlowBlock) Title() string {
+	if b.Kind == store.CashFlowCobrar {
+		return "Cuentas por cobrar"
+	}
+	return "Cuentas por pagar"
+}
+
+func (b CashFlowBlock) TotalLabel() string {
+	if b.Kind == store.CashFlowCobrar {
+		return "Total por cobrar"
+	}
+	return "Total por pagar"
+}
+
+// ID is the block's anchor, "cuentas-por-cobrar".
+func (b CashFlowBlock) ID() string {
+	if b.Kind == store.CashFlowCobrar {
+		return "cuentas-por-cobrar"
+	}
+	return "cuentas-por-pagar"
+}
+
+// Retenciones says whether the block shows the retenciones columns: the client's
+// facturas carry them.
+func (b CashFlowBlock) Retenciones() bool { return b.Kind == store.CashFlowCobrar }
+
+// colspan is how many columns a row of the block spans; totalSpan how many come before
+// the Saldo.
+func (b CashFlowBlock) colspan() int   { return b.totalSpan() + 3 }
+func (b CashFlowBlock) totalSpan() int {
+	if b.Retenciones() {
+		return 7
+	}
+	return 5
+}
+
+// EmptyText says why the block has no lines.
+func (b CashFlowBlock) EmptyText(filtered bool) string {
+	switch {
+	case filtered && b.Kind == store.CashFlowCobrar:
+		return "Ninguna cuenta por cobrar coincide con el filtro."
+	case filtered:
+		return "Ninguna cuenta por pagar coincide con el filtro."
+	case b.Kind == store.CashFlowCobrar:
+		return "No hay nada por cobrar."
+	}
+	return "No hay nada por pagar."
+}
 
 // CashFlowTotal is one moneda's saldos: what is still to come in, to go out, and the neto.
 type CashFlowTotal struct {

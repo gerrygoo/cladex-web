@@ -1,14 +1,49 @@
 # Flujo de efectivo
 
-**Proyectos → Flujo de efectivo** (solo administradores) junta en una sola lista lo que va a
-entrar de los clientes ([Cuentas por cobrar](facturas.md#cuentas-por-cobrar)) y lo que va a
+**Proyectos → Flujo de efectivo** (solo administradores) junta en una sola página lo que va
+a entrar de los clientes ([Cuentas por cobrar](facturas.md#cuentas-por-cobrar)) y lo que va a
 salir a los proveedores ([Cuentas por pagar](ordenes-de-compra.md#cuentas-por-pagar)), para
 saber cómo viene el efectivo.
 
-La página tiene tres partes: el **saldo en bancos**, el **resumen** por semana y por mes, y
-el **detalle**, una línea por cuenta.
+La página tiene tres bloques, en este orden:
 
-## Saldo en bancos
+1. **Cuentas por cobrar**: lo que nos deben los clientes.
+2. **Cuentas por pagar**: lo que les debemos a los proveedores.
+3. **Flujo**: donde se cruzan. Los totales por cobrar, por pagar y el neto, el **saldo en
+   bancos** y el **resumen** por semana y por mes.
+
+Los filtros de arriba aplican a los tres bloques.
+
+## Cuentas por cobrar y cuentas por pagar
+
+Cada bloque tiene una línea por cada cuenta con saldo pendiente:
+
+- El **cliente** (en cuentas por cobrar) o el **proveedor** (en cuentas por pagar), y el
+  **proyecto**.
+- La **factura**: la que emitimos al cliente o la que subimos del proveedor. Haz clic en
+  ella para abrir la factura o la cuenta y registrar un pago.
+- La **moneda** y, en esa moneda, el **total** y el **saldo**. Las cuentas por cobrar traen
+  además la **retención de ISR** y la **retención de IVA**.
+- El **vencimiento** y el **estado**: *Vencido*, *Por vencer* (vence en 7 días o menos) o
+  *Al corriente*. Una cuenta por cobrar de **Contado** no tiene vencimiento: se cuenta como
+  de esta semana.
+
+En cada bloque, lo **vencido** va separado y hasta arriba. Después sigue todo lo demás, del
+vencimiento más cercano al más lejano. Abajo, el **Total por cobrar** (o **Total por
+pagar**) de cada moneda.
+
+El aviso de las órdenes de compra que todavía no tienen la factura del proveedor sale en el
+bloque de cuentas por pagar.
+
+Al registrar un pago, en el Cobro del proyecto o en la cuenta por pagar, la línea baja su
+saldo; con el último pago, desaparece.
+
+## Flujo
+
+Arriba del bloque, una tabla con lo **por cobrar**, lo **por pagar** y el **neto** (lo por
+cobrar menos lo por pagar) de cada moneda.
+
+### Saldo en bancos
 
 Es opcional. Abre **Actualizar el saldo en bancos** y escribe el saldo total en pesos (la
 suma de todas las cuentas en pesos), el saldo total en dólares, o los dos, con la **fecha**
@@ -19,7 +54,7 @@ Junto a cada saldo se ve su fecha (*actualizado el 01/12/2026*). Si tiene **más
 se marca como **Saldo desactualizado**. Cada saldo que guardas queda en el **Historial del
 saldo**, con quién lo capturó y cuándo.
 
-## Resumen por semana y por mes
+### Resumen por semana y por mes
 
 Por cada moneda, una tabla por semana (de lunes a domingo) con lo **por cobrar**, lo **por
 pagar** y el **neto** (lo por cobrar menos lo por pagar). La primera fila, **Vencido**, junta
@@ -32,26 +67,6 @@ anticipación. Sin saldo capturado, el resumen muestra solo el neto.
 
 El resumen suma lo que se ve con los filtros. Con un filtro de **Tipo** o de **Estado** no
 proyecta el saldo, porque ya no es todo lo que entra y sale.
-
-## Qué se ve en el detalle
-
-Una línea por cada cuenta con saldo pendiente:
-
-- **Tipo**: *Por cobrar* (un cliente nos debe) o *Por pagar* (le debemos a un proveedor).
-- El **cliente o proveedor** y el **proyecto**.
-- La **factura**: la que emitimos al cliente o la que subimos del proveedor. Haz clic en
-  ella para abrir la factura o la cuenta y registrar un pago.
-- La **moneda** y, en esa moneda, el **total**, la **retención de ISR**, la **retención de
-  IVA** y el **saldo**.
-- El **vencimiento** y el **estado**: *Vencido*, *Por vencer* (vence en 7 días o menos) o
-  *Al corriente*. Una cuenta por cobrar de **Contado** no tiene vencimiento: se cuenta como
-  de esta semana.
-
-Lo **vencido** de los dos lados va separado y hasta arriba. Después sigue todo lo demás, del
-vencimiento más cercano al más lejano.
-
-Al registrar un pago, en el Cobro del proyecto o en la cuenta por pagar, la línea baja su
-saldo; con el último pago, desaparece.
 
 ## De dónde salen los montos
 
@@ -70,23 +85,22 @@ ellas descontadas**, porque eso es lo que realmente entra o sale del banco.
 ## Filtros
 
 Arriba elige el **Periodo** (todo, o las próximas 4 u 8 semanas, o 3 meses), el **Tipo**,
-el **Estado** y la **Moneda**, y haz clic en **Filtrar**. El periodo cuenta semanas de lunes
-a domingo; lo vencido siempre aparece, porque ya se debe. **Quitar filtros** regresa a la
-lista completa.
+el **Estado** y la **Moneda**, y haz clic en **Filtrar**. Aplican a los tres bloques. El
+periodo cuenta semanas de lunes a domingo; lo vencido siempre aparece, porque ya se debe. Con
+el **Tipo** en *Por cobrar*, el bloque de cuentas por pagar dice *Oculto por el filtro de
+tipo* (y al revés). **Quitar filtros** regresa a la página completa.
 
-## Totales del detalle
-
-Abajo del detalle hay, por moneda, lo **por cobrar**, lo **por pagar** y el **neto** (lo por cobrar
-menos lo por pagar) de las líneas que se ven. Pesos y dólares van **por separado**: la app no
-convierte; si necesitas todo en pesos, haz la conversión por fuera.
+Pesos y dólares van siempre **por separado**: la app no convierte; si necesitas todo en
+pesos, haz la conversión por fuera.
 
 ## Exportar a Excel
 
 **Exportar a Excel**, debajo de los filtros, descarga un archivo con lo mismo que ves en
 pantalla, con los filtros aplicados. Sirve, por ejemplo, para mandárselo al contador como
-evidencia. Trae tres hojas:
+evidencia. Trae cuatro hojas, con la misma separación que la página:
 
-- **Detalle**: una línea por cuenta, primero lo vencido, con los totales por moneda.
+- **Por cobrar** y **Por pagar**: una línea por cuenta, primero lo vencido, con el total por
+  moneda.
 - **Por semana** y **Por mes**: el resumen, separado en pesos y en dólares, con el saldo al
   cierre si capturaste el saldo en bancos.
 

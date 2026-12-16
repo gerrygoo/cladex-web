@@ -1289,7 +1289,7 @@ func TestFlujoDeEfectivo(t *testing.T) {
 	if rec := doForm(t, a, vendedor, adminOnly(a, f.FlujoDeEfectivo), "GET", "/flujo-de-efectivo", nil, nil, false); rec.Code != http.StatusForbidden {
 		t.Errorf("vendedor = %d, want 403", rec.Code)
 	}
-	if body := list(""); !strings.Contains(body, "No hay nada por cobrar ni por pagar.") {
+	if body := list(""); !strings.Contains(body, "No hay nada por cobrar.") || !strings.Contains(body, "No hay nada por pagar.") {
 		t.Error("empty flujo doesn't say so")
 	}
 
@@ -1301,18 +1301,25 @@ func TestFlujoDeEfectivo(t *testing.T) {
 	id := recordTestFactura(t, a, admin, folio, "PPD")
 	body := list("")
 	for _, want := range []string{"Por cobrar", "A-153", `href="/facturas/` + strconv.FormatInt(id, 10) + `"`,
-		`href="/proyectos/` + folio + `"`, "12/12/2026", "Por cobrar en MXN", "Neto en MXN", project.Total.String()} {
+		`href="/proyectos/` + folio + `"`, "12/12/2026", "Total por cobrar en MXN", project.Total.String()} {
 		if !strings.Contains(body, want) {
 			t.Errorf("flujo missing %q", want)
 		}
 	}
-	if strings.Contains(body, "Neto en USD") || strings.Contains(body, "Por semana, en USD") {
+	if strings.Contains(body, "Total por cobrar en USD") || strings.Contains(body, "Por semana, en USD") {
 		t.Error("a USD total with no USD cuenta")
 	}
-	for _, q := range []string{"tipo=pagar", "moneda=USD"} {
-		if body := list(q); strings.Contains(body, "A-153") || !strings.Contains(body, "Ninguna cuenta coincide con el filtro.") {
-			t.Errorf("%s shows the cuenta por cobrar", q)
-		}
+	// Three blocks, in this order: por cobrar, por pagar, and the Flujo where they cross.
+	cobrar, pagar, flujo := strings.Index(body, `id="cuentas-por-cobrar"`), strings.Index(body, `id="cuentas-por-pagar"`), strings.Index(body, `id="flujo"`)
+	if cobrar < 0 || pagar < cobrar || flujo < pagar || strings.Index(body, "A-153") > pagar {
+		t.Errorf("blocks out of order: cobrar %d, pagar %d, flujo %d", cobrar, pagar, flujo)
+	}
+	if body := list("tipo=pagar"); strings.Contains(body, "A-153") || !strings.Contains(body, "Oculto por el filtro de tipo.") ||
+		!strings.Contains(body, "Ninguna cuenta por pagar coincide con el filtro.") {
+		t.Error("tipo=pagar shows the cuenta por cobrar")
+	}
+	if body := list("moneda=USD"); strings.Contains(body, "A-153") || !strings.Contains(body, "Ninguna cuenta por cobrar coincide con el filtro.") {
+		t.Error("moneda=USD shows the cuenta por cobrar")
 	}
 	if body := list("tipo=cobrar&moneda=MXN&periodo=13"); !strings.Contains(body, "A-153") || !strings.Contains(body, "Quitar filtros") {
 		t.Error("matching filters hide the cuenta")

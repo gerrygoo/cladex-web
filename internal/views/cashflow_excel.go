@@ -39,10 +39,11 @@ func (p CashFlowPage) FilterText() string {
 	return strings.Join(parts, " · ")
 }
 
-// WriteCashFlowExcel writes the page as an Excel workbook: Detalle, the lines with the
-// filters applied (Vencido first) and their totals; Por semana and Por mes, the summary
-// of each moneda apart. Amounts are numbers and dates are dates, so they can be summed and
-// sorted; nothing is converted between monedas.
+// WriteCashFlowExcel writes the page as an Excel workbook in the page's order: Por cobrar
+// and Por pagar, each side's lines with the filters applied (Vencido first) and its
+// totals; Por semana and Por mes, the summary of each moneda apart. Amounts are numbers
+// and dates are dates, so they can be summed and sorted; nothing is converted between
+// monedas.
 func WriteCashFlowExcel(w io.Writer, p CashFlowPage) error {
 	x := excelize.NewFile()
 	defer x.Close()
@@ -50,44 +51,20 @@ func WriteCashFlowExcel(w io.Writer, p CashFlowPage) error {
 	if err != nil {
 		return err
 	}
-	if err := x.SetSheetName("Sheet1", "Detalle"); err != nil {
-		return err
-	}
-	sh := sheetWriter{x: x, sheet: "Detalle"}
-	sh.title("Flujo de efectivo", st)
-	sh.next(cashFlowExcelSubtitle(p))
-	sh.row++
-	sh.header(st, "Grupo", "Tipo", "Cliente o proveedor", "Proyecto", "Factura", "Moneda", "Total", "Retención ISR",
-		"Retención IVA", "Saldo", "Vencimiento", "Estado")
-	for _, l := range p.Lines {
-		group := "Por vencimiento"
-		if l.Overdue() {
-			group = "Vencido"
+	for i, kind := range []string{store.CashFlowCobrar, store.CashFlowPagar} {
+		b := p.Block(kind)
+		name := map[string]string{store.CashFlowCobrar: "Por cobrar", store.CashFlowPagar: "Por pagar"}[kind]
+		if i == 0 {
+			err = x.SetSheetName("Sheet1", name)
+		} else {
+			_, err = x.NewSheet(name)
 		}
-		doc := l.Document
-		if l.NoFactura {
-			doc += " (sin factura en el sistema)"
+		if err != nil {
+			return err
 		}
-		var due any = "Contado"
-		if d, err := time.Parse("2006-01-02", l.DueOn); err == nil {
-			due = d
+		if err := writeCashFlowBlock(&sheetWriter{x: x, sheet: name}, p, b, st); err != nil {
+			return err
 		}
-		sh.values(st, group, store.CashFlowKinds[l.Kind], l.Party, l.ProjectLabel, doc, l.Currency,
-			l.Total, l.RetencionISR, l.RetencionIVA, l.Balance, due, store.ReceivableLabels[l.State])
-	}
-	sh.row++
-	for _, t := range p.Totals() {
-		sh.values(st, "Por cobrar en "+t.Moneda, "", "", "", "", t.Moneda, "", "", "", t.Cobrar)
-		sh.values(st, "Por pagar en "+t.Moneda, "", "", "", "", t.Moneda, "", "", "", t.Pagar)
-		sh.values(st, "Neto en "+t.Moneda, "", "", "", "", t.Moneda, "", "", "", t.Neto())
-	}
-	if p.PendingInvoices > 0 {
-		sh.row++
-		sh.next(pendingInvoicesText(p.PendingInvoices))
-	}
-	sh.next("Montos de las facturas, con IVA y con las retenciones ya descontadas del total y del saldo. Los dólares no se convierten a pesos.")
-	if err := sh.widths(14, 12, 30, 30, 16, 8, 14, 14, 14, 14, 13, 13); err != nil {
-		return err
 	}
 
 	for _, s := range []struct {
@@ -138,6 +115,68 @@ func WriteCashFlowExcel(w io.Writer, p CashFlowPage) error {
 	}
 	x.SetActiveSheet(0)
 	return x.Write(w)
+}
+
+// writeCashFlowBlock writes one side's sheet: its lines, Vencido first, and its total
+// per moneda; the client's side carries the retenciones.
+func writeCashFlowBlock(sh *sheetWriter, p CashFlowPage, b CashFlowBlock, st cashFlowStyles) error {
+	sh.title(b.Title(), st)
+	sh.next(cashFlowExcelSubtitle(p))
+	if !b.Shown {
+		sh.row++
+		sh.next("Oculto por el filtro de tipo.")
+		return nil
+	}
+	sh.row++
+	party := "Cliente"
+	if !b.Retenciones() {
+		party = "Proveedor"
+	}
+	heads := []any{"Grupo", party, "Proyecto", "Factura", "Moneda", "Total"}
+	if b.Retenciones() {
+		heads = append(heads, "Retención ISR", "Retención IVA")
+	}
+	sh.header(st, append(heads, "Saldo", "Vencimiento", "Estado")...)
+	for _, l := range b.Lines {
+		group := "Por vencimiento"
+		if l.Overdue() {
+			group = "Vencido"
+		}
+		doc := l.Document
+		if l.NoFactura {
+			doc += " (sin factura en el sistema)"
+		}
+		var due any = "Contado"
+		if d, err := time.Parse("2006-01-02", l.DueOn); err == nil {
+			due = d
+		}
+		vals := []any{group, l.Party, l.ProjectLabel, doc, l.Currency, l.Total}
+		if b.Retenciones() {
+			vals = append(vals, l.RetencionISR, l.RetencionIVA)
+		}
+		sh.values(st, append(vals, l.Balance, due, store.ReceivableLabels[l.State])...)
+	}
+	if len(b.Lines) == 0 {
+		sh.next(b.EmptyText(p.HasFilters()))
+	}
+	sh.row++
+	for _, t := range b.Totals() {
+		vals := []any{b.TotalLabel() + " en " + t.Moneda, "", "", "", t.Moneda, ""}
+		if b.Retenciones() {
+			vals = append(vals, "", "")
+		}
+		sh.values(st, append(vals, t.Saldo)...)
+	}
+	if !b.Retenciones() && p.PendingInvoices > 0 {
+		sh.row++
+		sh.next(pendingInvoicesText(p.PendingInvoices))
+	}
+	sh.next("Montos de las facturas, con IVA y con las retenciones ya descontadas del total y del saldo. Los dólares no se convierten a pesos.")
+	widths := []float64{16, 30, 30, 16, 8, 14}
+	if b.Retenciones() {
+		widths = append(widths, 14, 14)
+	}
+	return sh.widths(append(widths, 14, 13, 13)...)
 }
 
 // cashFlowExcelSubtitle is each sheet's second line: when and with what filters.
