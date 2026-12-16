@@ -42,7 +42,12 @@ el cursor sobre la columna **Etapa**.
 2. Escribe el folio, el nombre del cliente o el [nombre del proyecto](#ponerle-nombre-a-un-proyecto) en
    *"Buscar por folio, cliente o nombre del proyecto…"*.
 3. Para ordenar, haz clic en el encabezado de cualquier columna. Otro clic invierte el
-   orden. Sin ordenar, van del más reciente al más antiguo.
+   orden. Sin ordenar, van del más reciente al más antiguo, y los **Perdidos** y
+   **Cancelados** al final (también del más reciente al más antiguo).
+   - Si en **Etapa** eliges **solo** *Cerrado · Ganado*, van del que se cerró más
+     recientemente al más antiguo. El día de cierre es el último de estos: la fecha de su
+     factura, la de su última entrega y la de su último pago (complementos de pago
+     incluidos).
 4. Para acotar más, [filtra por columna](README.md#filtrar-las-tablas) con el embudo de
    **Proyecto**, **Cliente**, **Vendedor**, **Etapa**, **Probabilidad de cierre** o
    **Cobro**. Por ejemplo, en **Etapa** elige *Prospecto* para ver todos los prospectos, y

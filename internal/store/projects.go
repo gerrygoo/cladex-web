@@ -1201,8 +1201,20 @@ var projectSortColumns = []sortColumn{
 	{"comentario", "COALESCE(" + lastCommentAtSQL + ", '')"},
 }
 
-// projectDefaultOrder is the list's order when no sort column is chosen: newest first.
-const projectDefaultOrder = `ORDER BY p.created_at DESC, p.id DESC`
+// projectDefaultOrder is the list's order when no sort column is chosen (#99): newest
+// first, with the Perdidos and Cancelados in a block of their own at the end.
+const projectDefaultOrder = `ORDER BY p.status IN ('perdido', 'cancelado'), p.created_at DESC, p.id DESC`
+
+// projectClosedOrder is the order when the Etapa filter is only Cerrado · Ganado (#99):
+// the most recently closed first, and among those closed the same day, the newest.
+var projectClosedOrder = `ORDER BY ` + closedOnSQL + ` DESC, p.created_at DESC, p.id DESC`
+
+// closedOnSQL is the day a Cerrado · Ganado proyecto closed: the latest of its factura's
+// day, the day of its last delivery in force and the day of its last payment (#99),
+// complementos de pago included. Nothing is captured for it: it comes from those dates.
+var closedOnSQL = `MAX(COALESCE(` + invoicedOnSQL + `, ''),
+	COALESCE((SELECT MAX(d.delivered_on) FROM deliveries d WHERE d.project_id = p.id AND d.undone_at IS NULL), ''),
+	ps.last_paid_on)`
 
 // projectFilterColumns are the per-column filters ListProjects accepts. The probability
 // filter only matches prospectos, the one stage where it means something, and the cobro
@@ -1223,6 +1235,9 @@ var projectFilterColumns = []filterColumn{
 func (s *Store) ListProjects(ctx context.Context, query, sort, dir string, filters Filters) ([]Project, error) {
 	like := "%" + escapeLike(query) + "%"
 	order := projectDefaultOrder
+	if etapa := filters["etapa"]; len(etapa) == 1 && etapa[0] == StageCerrado {
+		order = projectClosedOrder
+	}
 	for _, c := range projectSortColumns {
 		if c.name == sort {
 			order = orderByClause(projectSortColumns, sort, dir) + ", p.id DESC"
