@@ -3,7 +3,9 @@ package views
 import (
 	"strconv"
 	"time"
+	"unicode"
 
+	"github.com/gerrygoo/cladex-web/internal/money"
 	"github.com/gerrygoo/cladex-web/internal/store"
 )
 
@@ -26,8 +28,67 @@ type GastosPage struct {
 	// G03); Refacturacion says one was just cancelled into a pendiente.
 	Confirm       *GastoConfirm
 	Refacturacion bool
-	// Approver is whether the viewer has the gastos permission.
+	// Approver is whether the viewer has the gastos permission; PorAprobar and Reembolsos
+	// are only read for them.
+	Approver   bool
+	PorAprobar []store.Gasto
+	Reembolsos []store.ReembolsoPendiente
+}
+
+// GastoPage is one gasto (#96 §4, §5, §8): its data, its history and the approver's
+// actions.
+type GastoPage struct {
+	Gasto    store.Gasto
+	History  []store.GastoEvento
 	Approver bool
+	Today    string
+	Error    string
+	Done     string
+}
+
+// StatusText is a gasto's state as the tables say it: its approval, then whether its
+// uploader is owed the money back, then whether it is gone.
+func StatusText(g store.Gasto) string {
+	switch {
+	case g.DeletedAt != "":
+		return "Eliminado"
+	case g.ReplacedBy != 0:
+		return "Reemplazado por su refacturación"
+	case g.ReembolsoPendiente():
+		return "Aprobado · Reembolso pendiente"
+	case g.ReembolsadoOn != "":
+		return "Aprobado · Reembolsado el " + dateText(g.ReembolsadoOn)
+	}
+	return store.GastoStatusLabels[g.Status]
+}
+
+// CanAct reports whether an approver can still change the gasto: not gone, not paid back.
+func (p GastoPage) CanAct() bool { return p.Approver && !p.Gasto.Gone() && p.Gasto.ReembolsadoOn == "" }
+
+// EventText is a history line's kind as the history shows it.
+var EventText = map[string]string{
+	store.EventoSubido: "Subido", store.EventoBloqueado: "Intento bloqueado", store.EventoPorConfirmar: "Confirmación pedida",
+	store.EventoSinRefacturar: "No me permitieron refacturar", store.EventoRefacturacion: "Refacturación pedida",
+	store.EventoFormaDistinta: "Forma de pago distinta", store.EventoReemplazado: "Reemplazado",
+	store.EventoAprobado: "Aprobado", store.EventoRechazado: "Rechazado", store.EventoCorregido: "Corregido",
+	store.EventoEliminado: "Eliminado", store.EventoReembolsado: "Reembolsado",
+}
+
+// ReembolsosTotal is the total owed back per moneda, pesos first, as text.
+func (p GastosPage) ReembolsosTotal() string {
+	var mxn, usd money.Centavos
+	for _, r := range p.Reembolsos {
+		if r.Moneda == "USD" {
+			usd += r.Total
+		} else {
+			mxn += r.Total
+		}
+	}
+	out := payableAmount(mxn, "MXN")
+	if usd != 0 {
+		out += " y " + payableAmount(usd, "USD")
+	}
+	return out
 }
 
 // GastoConfirm is the question asked of an upload whose uso de CFDI isn't G03.
@@ -95,4 +156,29 @@ func gastoMonthText(month string) string {
 // gastoPath is an action on a gasto.
 func gastoPath(id int64, action string) string {
 	return "/gastos/" + strconv.FormatInt(id, 10) + "/" + action
+}
+
+// lowerFirst is s with its first letter in lower case: "Tarjeta de débito personal" in
+// the middle of a sentence.
+func lowerFirst(s string) string {
+	r := []rune(s)
+	if len(r) > 0 {
+		r[0] = unicode.ToLower(r[0])
+	}
+	return string(r)
+}
+
+// stateDetail is a gasto's state with its reasons, for its own page.
+func stateDetail(g store.Gasto) string {
+	out := StatusText(g)
+	switch {
+	case g.DeleteMotivo != "":
+		out += ": " + g.DeleteMotivo
+	case g.Status == store.GastoRechazado && g.RechazoMotivo != "":
+		out += ": " + g.RechazoMotivo
+	}
+	if g.SinRefacturar {
+		out += " · No me permitieron refacturar"
+	}
+	return out
 }

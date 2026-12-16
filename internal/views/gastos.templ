@@ -85,6 +85,9 @@ templ GastosListPage(p GastosPage, user *NavUser) {
 				<button type="submit">Subir gasto</button>
 			</form>
 		</details>
+		if p.Approver {
+			@gastosPorAprobar(p)
+		}
 		<h2>{ p.MonthText() }</h2>
 		<nav aria-label="Cambiar de mes" class="filter-links">
 			<a href={ templ.URL("/gastos?mes=" + p.PrevMonth()) }>← Mes anterior</a>
@@ -123,7 +126,7 @@ templ GastosListPage(p GastosPage, user *NavUser) {
 								<td>{ g.CreatedByName }</td>
 								<td>{ store.GastoCategoriaLabels[g.Categoria] }</td>
 								<td>
-									{ g.EmisorNombre }
+									<a href={ templ.URL("/gastos/" + strconv.FormatInt(g.ID, 10)) }>{ g.EmisorNombre }</a>
 									<br/>
 									<small>{ g.EmisorRFC }</small>
 								</td>
@@ -133,7 +136,7 @@ templ GastosListPage(p GastosPage, user *NavUser) {
 								<td class="num">{ payableAmount(g.Total, g.Moneda) }</td>
 								<td>{ store.GastoPagoLabels[g.PagadoCon] }</td>
 								<td>
-									{ store.GastoStatusLabels[g.Status] }
+									{ StatusText(g) }
 									if g.Refacturacion != "" {
 										<br/>
 										<strong class="overdue">Refacturación pendiente</strong>
@@ -164,6 +167,225 @@ templ GastosListPage(p GastosPage, user *NavUser) {
 					</tbody>
 				</table>
 			</div>
+		}
+	}
+}
+
+// gastosPorAprobar is, for whoever has the gastos permission, what waits on them: gastos
+// to approve, of any month, and what is owed back to whom.
+templ gastosPorAprobar(p GastosPage) {
+	<section aria-labelledby="por-aprobar">
+		<h2 id="por-aprobar">{ "Por aprobar (" + strconv.Itoa(len(p.PorAprobar)) + ")" }</h2>
+		if len(p.PorAprobar) == 0 {
+			<p>No hay gastos esperando aprobación.</p>
+		} else {
+			<ul>
+				for _, g := range p.PorAprobar {
+					<li>
+						<a href={ templ.URL("/gastos/" + strconv.FormatInt(g.ID, 10)) }>{ g.EmisorNombre }</a>
+						{ ", " + payableAmount(g.Total, g.Moneda) + " del " + dateText(g.IssuedOn) + ", subido por " + g.CreatedByName }
+						<form method="post" action={ templ.URL("/gastos/" + strconv.FormatInt(g.ID, 10) + "/aprobar") } class="inline-form">
+							<button type="submit">Aprobar<span class="visually-hidden">{ " el gasto de " + g.EmisorNombre }</span></button>
+						</form>
+					</li>
+				}
+			</ul>
+		}
+	</section>
+	<section aria-labelledby="reembolsos">
+		<h2 id="reembolsos">Reembolsos pendientes</h2>
+		if len(p.Reembolsos) == 0 {
+			<p>No se le debe ningún reembolso a nadie.</p>
+		} else {
+			<table class="forecast-table">
+				<thead>
+					<tr>
+						<th scope="col">Persona</th>
+						<th scope="col" class="num">Gastos</th>
+						<th scope="col" class="num">Por reembolsar</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, r := range p.Reembolsos {
+						<tr>
+							<th scope="row">{ r.Name }</th>
+							<td class="num">{ strconv.Itoa(r.Gastos) }</td>
+							<td class="num">{ payableAmount(r.Total, r.Moneda) }</td>
+						</tr>
+					}
+				</tbody>
+				<tfoot>
+					<tr>
+						<th scope="row">Total</th>
+						<td></td>
+						<td class="num">{ p.ReembolsosTotal() }</td>
+					</tr>
+				</tfoot>
+			</table>
+			<p class="hint">Para marcar un reembolso como pagado, abre el gasto desde la tabla del mes.</p>
+		}
+	</section>
+}
+
+// GastoDetailPage is one gasto: its factura's data, its state, its history and, for
+// whoever has the gastos permission, approve, reject, mark reembolsado, correct, delete.
+templ GastoDetailPage(p GastoPage, user *NavUser) {
+	@Layout("Gasto de "+p.Gasto.EmisorNombre, user) {
+		{{ g := p.Gasto }}
+		{{ base := "/gastos/" + strconv.FormatInt(g.ID, 10) }}
+		<p><a href={ templ.URL("/gastos?mes=" + g.Month() + "#g-" + strconv.FormatInt(g.ID, 10)) }>← Gastos del mes</a></p>
+		<div class="page-title">
+			<h1>{ "Gasto de " + g.EmisorNombre }</h1>
+			@HelpLink(HelpGastos)
+		</div>
+		if p.Done != "" {
+			@Flash(p.Done)
+		}
+		@FormError(p.Error)
+		if w := GastoWarnings(g); len(w) > 0 {
+			<div class="notice warning">
+				<ul>
+					for _, m := range w {
+						<li>{ m }</li>
+					}
+				</ul>
+			</div>
+		}
+		<dl class="quote-info">
+			<dt>Estado</dt>
+			<dd>{ stateDetail(g) }</dd>
+			if g.ReviewedByName != "" {
+				<dt>Revisó</dt>
+				<dd>
+					{ g.ReviewedByName + ", " }
+					@Timestamp(g.ReviewedAt)
+				</dd>
+			}
+			<dt>Fecha de la factura</dt>
+			<dd>{ dateText(g.IssuedOn) }</dd>
+			<dt>Subió</dt>
+			<dd>
+				{ g.CreatedByName + ", " }
+				@Timestamp(g.CreatedAt)
+			</dd>
+			<dt>Emisor</dt>
+			<dd>{ g.EmisorNombre + " (" + g.EmisorRFC + ")" }</dd>
+			<dt>Concepto</dt>
+			<dd>{ g.Concepto }</dd>
+			<dt>Subtotal · IVA · Total</dt>
+			<dd>{ g.Subtotal.String() + " · " + g.IVA.String() + " · " + payableAmount(g.Total, g.Moneda) }</dd>
+			<dt>Categoría</dt>
+			<dd>{ store.GastoCategoriaLabels[g.Categoria] }</dd>
+			<dt>Cómo se pagó</dt>
+			<dd>{ store.GastoPagoLabels[g.PagadoCon] }</dd>
+			if g.Comentario != "" {
+				<dt>Comentario</dt>
+				<dd>{ g.Comentario }</dd>
+			}
+			<dt>Folio fiscal</dt>
+			<dd>{ g.UUID }</dd>
+			<dt>Archivos</dt>
+			<dd>
+				<a href={ templ.URL(gastoPath(g.ID, "xml") + "?descargar=1") }>XML</a>
+				if g.PDFName != "" {
+					{ " · " }
+					<a href={ templ.URL(gastoPath(g.ID, "pdf")) } target="_blank" rel="noopener">PDF<span class="visually-hidden">{ " (se abre en otra pestaña)" }</span></a>
+				}
+				if g.ReembolsoFileName != "" {
+					{ " · " }
+					<a href={ templ.URL(gastoPath(g.ID, "reembolso")) } target="_blank" rel="noopener">Comprobante del reembolso<span class="visually-hidden">{ " (se abre en otra pestaña)" }</span></a>
+				}
+			</dd>
+		</dl>
+		if p.CanAct() {
+			<h2>Revisar</h2>
+			if g.Status != store.GastoAprobado {
+				<form method="post" action={ templ.URL(base + "/aprobar") } class="inline-form">
+					<button type="submit">Aprobar</button>
+				</form>
+			}
+			if g.Status != store.GastoRechazado {
+				<form method="post" action={ templ.URL(base + "/rechazar") } class="stage-form">
+					<label>
+						Motivo del rechazo
+						<input type="text" name="motivo" required maxlength={ strconv.Itoa(store.MaxGastoComment) }/>
+					</label>
+					<button type="submit">Rechazar</button>
+				</form>
+			}
+			if g.ReembolsoPendiente() {
+				<h2>Reembolso</h2>
+				<p>{ "Se le debe " + payableAmount(g.Total, g.Moneda) + " a " + g.CreatedByName + ": pagó con " + lowerFirst(store.GastoPagoLabels[g.PagadoCon]) + "." }</p>
+				<form method="post" action={ templ.URL(base + "/reembolso") } enctype="multipart/form-data" class="stage-form">
+					<label>
+						Fecha en que se le pagó
+						<input type="date" name="fecha" value={ p.Today } max={ p.Today } required/>
+					</label>
+					<label>
+						Comprobante (opcional: PDF o imagen)
+						<input type="file" name="comprobante" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"/>
+					</label>
+					<button type="submit">Marcar como reembolsado</button>
+				</form>
+			}
+			<details>
+				<summary>Corregir</summary>
+				<form method="post" action={ templ.URL(base + "/corregir") } class="stage-form">
+					<label>
+						Categoría
+						<select name="categoria" required>
+							for _, c := range store.GastoCategorias {
+								<option value={ c } selected?={ c == g.Categoria }>{ store.GastoCategoriaLabels[c] }</option>
+							}
+						</select>
+					</label>
+					<label>
+						Cómo se pagó
+						<select name="pagado_con" required>
+							for _, c := range store.GastoPagos {
+								<option value={ c } selected?={ c == g.PagadoCon }>{ store.GastoPagoLabels[c] }</option>
+							}
+						</select>
+					</label>
+					<label>
+						Comentario
+						<textarea name="comentario" rows="2" maxlength={ strconv.Itoa(store.MaxGastoComment) }>{ g.Comentario }</textarea>
+					</label>
+					<p class="hint">Los montos y los datos de la factura no se corrigen: vienen del XML.</p>
+					<button type="submit">Guardar corrección</button>
+				</form>
+			</details>
+			<details>
+				<summary>Eliminar</summary>
+				<form method="post" action={ templ.URL(base + "/eliminar") } class="stage-form">
+					<label>
+						Motivo
+						<input type="text" name="motivo" required maxlength={ strconv.Itoa(store.MaxGastoComment) }/>
+					</label>
+					<p class="hint">Deja de contar en la tabla y en los totales. Su historial se conserva.</p>
+					<button type="submit" class="danger">Eliminar gasto</button>
+				</form>
+			</details>
+		}
+		<h2>Historial</h2>
+		if len(p.History) == 0 {
+			<p>Sin movimientos registrados.</p>
+		} else {
+			<ol class="history">
+				for _, e := range p.History {
+					<li>
+						@Timestamp(e.CreatedAt)
+						{ " · " + e.UserName + " · " }
+						<strong>{ EventText[e.Kind] }</strong>
+						if e.AfterClose {
+							{ " " }
+							<span class="badge">después del cierre</span>
+						}
+						<br/>
+						{ e.Detail }
+					</li>
+				}
+			</ol>
 		}
 	}
 }

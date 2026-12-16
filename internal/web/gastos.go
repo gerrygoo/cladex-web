@@ -51,6 +51,16 @@ func (g *Gastos) render(w http.ResponseWriter, r *http.Request, status int, form
 			return
 		}
 	}
+	if user.ApprovesExpenses {
+		if page.PorAprobar, err = g.store.GastosPorAprobar(ctx); err != nil {
+			serverError(w, r, err)
+			return
+		}
+		if page.Reembolsos, err = g.store.ReembolsosPendientes(ctx); err != nil {
+			serverError(w, r, err)
+			return
+		}
+	}
 	if c, ok := ctx.Value(gastoConfirmKey{}).(*views.GastoConfirm); ok {
 		page.Confirm = c
 	}
@@ -176,7 +186,8 @@ func (g *Gastos) CancelarIntento(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/gastos?refacturacion=1", http.StatusSeeOther)
 }
 
-// Archivo handles GET /gastos/{id}/{tipo}: the gasto's XML or PDF, for any user.
+// Archivo handles GET /gastos/{id}/{tipo}: the gasto's XML, PDF or reembolso's
+// comprobante, for any user.
 func (g *Gastos) Archivo(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
@@ -193,4 +204,125 @@ func (g *Gastos) Archivo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	serveUploadedFile(w, r, name, ctype, data)
+}
+
+// Ver handles GET /gastos/{id}: one gasto, its history and, for whoever has the gastos
+// permission, what they can do with it.
+func (g *Gastos) Ver(w http.ResponseWriter, r *http.Request) {
+	g.renderGasto(w, r, http.StatusOK, "")
+}
+
+// renderGasto shows gasto {id} with msg as its error.
+func (g *Gastos) renderGasto(w http.ResponseWriter, r *http.Request, status int, msg string) {
+	ctx := r.Context()
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	gasto, err := g.store.GastoByID(ctx, id)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	if gasto == nil {
+		http.NotFound(w, r)
+		return
+	}
+	history, err := g.store.GastoEventos(ctx, id, "")
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	user, _ := UserFromContext(ctx)
+	page := views.GastoPage{Gasto: *gasto, History: history, Approver: user.ApprovesExpenses, Today: store.MexicoCityToday(),
+		Error: msg, Done: gastoDone[r.URL.Query().Get("hecho")]}
+	w.WriteHeader(status)
+	views.GastoDetailPage(page, navUserView(user)).Render(ctx, w)
+}
+
+// gastoDone is the message after each action, by its "hecho" value.
+var gastoDone = map[string]string{
+	"aprobado":    "Gasto aprobado.",
+	"rechazado":   "Gasto rechazado.",
+	"reembolsado": "Reembolso registrado.",
+	"corregido":   "Gasto corregido.",
+	"eliminado":   "Gasto eliminado. Ya no cuenta en la tabla ni en los totales; su historial se conserva.",
+}
+
+// approverAction runs one of the actions only whoever has the gastos permission may take
+// on gasto {id}, then shows the gasto with hecho's message, or the problem.
+func (g *Gastos) approverAction(w http.ResponseWriter, r *http.Request, hecho string, act func(id, userID int64) error) {
+	user, _ := UserFromContext(r.Context())
+	if !user.ApprovesExpenses {
+		http.Error(w, "Solo quien tiene permiso para aprobar gastos puede hacer esto.", http.StatusForbidden)
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	var me *store.ManualError
+	switch err := act(id, user.ID); {
+	case errors.As(err, &me):
+		g.renderGasto(w, r, http.StatusBadRequest, me.Msg)
+		return
+	case errors.Is(err, store.ErrBadTransition):
+		g.renderGasto(w, r, http.StatusConflict, "El gasto cambió mientras tanto (o ya no se puede hacer eso con él). Revisa cómo quedó.")
+		return
+	case err != nil:
+		serverError(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/gastos/"+strconv.FormatInt(id, 10)+"?hecho="+hecho, http.StatusSeeOther)
+}
+
+// Aprobar handles POST /gastos/{id}/aprobar.
+func (g *Gastos) Aprobar(w http.ResponseWriter, r *http.Request) {
+	g.approverAction(w, r, "aprobado", func(id, userID int64) error { return g.store.ApproveGasto(r.Context(), id, userID) })
+}
+
+// Rechazar handles POST /gastos/{id}/rechazar: "motivo", required.
+func (g *Gastos) Rechazar(w http.ResponseWriter, r *http.Request) {
+	g.approverAction(w, r, "rechazado", func(id, userID int64) error {
+		return g.store.RejectGasto(r.Context(), id, userID, r.FormValue("motivo"))
+	})
+}
+
+// Corregir handles POST /gastos/{id}/corregir: "categoria", "pagado_con", "comentario".
+func (g *Gastos) Corregir(w http.ResponseWriter, r *http.Request) {
+	g.approverAction(w, r, "corregido", func(id, userID int64) error {
+		return g.store.CorrectGasto(r.Context(), id, userID, r.FormValue("categoria"), r.FormValue("pagado_con"), r.FormValue("comentario"))
+	})
+}
+
+// Eliminar handles POST /gastos/{id}/eliminar: "motivo", required.
+func (g *Gastos) Eliminar(w http.ResponseWriter, r *http.Request) {
+	g.approverAction(w, r, "eliminado", func(id, userID int64) error {
+		return g.store.DeleteGasto(r.Context(), id, userID, r.FormValue("motivo"))
+	})
+}
+
+// reembolsoTypes are the comprobantes de reembolso accepted: a PDF or a screenshot.
+var reembolsoTypes = map[string]bool{"application/pdf": true, "image/jpeg": true, "image/png": true}
+
+// Reembolsar handles POST /gastos/{id}/reembolso (multipart): "fecha" (YYYY-MM-DD) and
+// "comprobante", optional, a PDF or image up to 10 MB.
+func (g *Gastos) Reembolsar(w http.ResponseWriter, r *http.Request) {
+	limit := int64(maxOCFileBytes + 1<<20)
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	if err := r.ParseMultipartForm(limit); err != nil {
+		g.renderGasto(w, r, http.StatusBadRequest, "El comprobante puede pesar hasta 10 MB.")
+		return
+	}
+	file, msg, _ := uploadedFile(r, "comprobante", maxOCFileBytes, reembolsoTypes,
+		"El comprobante puede pesar hasta 10 MB.", "El comprobante debe ser un PDF o una imagen (JPG o PNG).", "comprobante")
+	if msg != "" {
+		g.renderGasto(w, r, http.StatusBadRequest, msg)
+		return
+	}
+	g.approverAction(w, r, "reembolsado", func(id, userID int64) error {
+		return g.store.MarkReembolsado(r.Context(), id, userID, r.FormValue("fecha"), file)
+	})
 }

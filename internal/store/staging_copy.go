@@ -69,6 +69,7 @@ var StagingTables = map[string]StagingRule{
 	"bank_balances":         StagingSynthetic,
 	"gastos":                StagingSynthetic,
 	"gasto_intentos":        StagingSynthetic,
+	"gasto_eventos":         StagingSynthetic,
 	"project_files":         StagingSynthetic,
 	"comprobantes":          StagingSynthetic,
 	"comprobante_conceptos": StagingSynthetic,

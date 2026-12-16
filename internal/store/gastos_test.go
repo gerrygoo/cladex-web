@@ -83,7 +83,8 @@ func TestRecordGasto(t *testing.T) {
 	if _, err := s.RecordGasto(ctx, vendedor, false, "2026-11-30", nov); err != nil {
 		t.Errorf("open on its last day: %v", err)
 	}
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM gastos WHERE uuid = 'EEEEEEEE-1111-2222-3333-444444444444'`); err != nil {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM gasto_eventos WHERE gasto_id = (SELECT id FROM gastos WHERE uuid = 'EEEEEEEE-1111-2222-3333-444444444444');
+		DELETE FROM gastos WHERE uuid = 'EEEEEEEE-1111-2222-3333-444444444444'`); err != nil {
 		t.Fatal(err)
 	}
 	nid, err := s.RecordGasto(ctx, approver, true, "2026-12-15", nov)

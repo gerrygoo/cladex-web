@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"net/url"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -180,4 +181,97 @@ func TestGastosValidacion(t *testing.T) {
 func pathOf(rec *httptest.ResponseRecorder) string {
 	loc, _, _ := strings.Cut(rec.Header().Get("Location"), "#")
 	return loc
+}
+
+// #96 §4 and §5 on the pages: only whoever has the gastos permission approves, rejects,
+// marks reembolsado, corrects or deletes; the list shows them what waits on them; the
+// gasto's page shows its history.
+func TestGastosRevision(t *testing.T) {
+	a := newTestAuth(t)
+	g := NewGastos(a.store, nil)
+	vendedor := createTestUser(t, a, "emilio", "vendedor", "hunter2")
+	jefe := createTestUser(t, a, "rodolfo", "vendedor", "hunter2")
+	if err := a.store.SetUserApprovesExpenses(t.Context(), jefe, true); err != nil {
+		t.Fatal(err)
+	}
+	today := store.MexicoCityToday()
+	rec := postMultipart(t, a, vendedor, g.Subir, "/gastos", nil, map[string]string{"categoria": "gasolina", "pagado_con": "debito_personal"},
+		map[string][2]string{"xml": {"f.xml", gastoTestXML("20000000-0000-0000-0000-000000000001", today)}})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("upload = %d %s", rec.Code, rec.Body.String())
+	}
+	id := strings.TrimPrefix(pathOf(rec)[strings.Index(pathOf(rec), "guardado="):], "guardado=")
+	pv := map[string]string{"id": id}
+
+	// The vendedor sees no approver sections and can't approve.
+	if body := doForm(t, a, vendedor, g.List, "GET", "/gastos", nil, nil, false).Body.String(); strings.Contains(body, "Por aprobar") {
+		t.Error("a vendedor sees Por aprobar")
+	}
+	if rec := doForm(t, a, vendedor, g.Aprobar, "POST", "/gastos/x/aprobar", pv, nil, false); rec.Code != http.StatusForbidden {
+		t.Errorf("vendedor approves = %d", rec.Code)
+	}
+	if body := doForm(t, a, vendedor, g.Ver, "GET", "/gastos/x", pv, nil, false).Body.String(); strings.Contains(body, "Rechazar") ||
+		!strings.Contains(body, "Pendiente de aprobación") || !strings.Contains(body, "Historial") {
+		t.Error("vendedor's view of the gasto")
+	}
+
+	// The jefe sees it waiting, approves it, and it is owed back.
+	body := doForm(t, a, jefe, g.List, "GET", "/gastos", nil, nil, false).Body.String()
+	if !strings.Contains(body, "Por aprobar (1)") || !strings.Contains(body, "No se le debe ningún reembolso a nadie.") {
+		t.Error("jefe's list before approval")
+	}
+	if rec := doForm(t, a, jefe, g.Rechazar, "POST", "/gastos/x/rechazar", pv, url.Values{"motivo": {""}}, false); rec.Code != http.StatusBadRequest ||
+		!strings.Contains(rec.Body.String(), "Escribe por qué se rechaza") {
+		t.Errorf("reject without reason = %d", rec.Code)
+	}
+	rec = doForm(t, a, jefe, g.Aprobar, "POST", "/gastos/x/aprobar", pv, nil, false)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/gastos/"+id+"?hecho=aprobado" {
+		t.Fatalf("approve = %d %s", rec.Code, rec.Header().Get("Location"))
+	}
+	if rec := doForm(t, a, jefe, g.Aprobar, "POST", "/gastos/x/aprobar", pv, nil, false); rec.Code != http.StatusConflict {
+		t.Errorf("approved twice = %d", rec.Code)
+	}
+	body = doForm(t, a, jefe, g.List, "GET", "/gastos", nil, nil, false).Body.String()
+	if !strings.Contains(body, "Por aprobar (0)") || !strings.Contains(body, "Reembolsos pendientes") || !strings.Contains(body, "$580.00") ||
+		!strings.Contains(body, "Aprobado · Reembolso pendiente") {
+		t.Error("jefe's list after approval")
+	}
+
+	// Correct, then mark reembolsado with a comprobante; after that it can't change.
+	if rec := doForm(t, a, jefe, g.Corregir, "POST", "/gastos/x/corregir", pv,
+		url.Values{"categoria": {"casetas"}, "pagado_con": {"debito_personal"}, "comentario": {"Caseta, no gasolina"}}, false); rec.Code != http.StatusSeeOther {
+		t.Errorf("correct = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = postMultipart(t, a, jefe, g.Reembolsar, "/gastos/x/reembolso", pv, map[string]string{"fecha": today},
+		map[string][2]string{"comprobante": {"spei.pdf", "%PDF-1.4\n%%EOF"}})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("reembolso = %d %s", rec.Code, rec.Body.String())
+	}
+	body = doForm(t, a, jefe, g.Ver, "GET", "/gastos/x?hecho=reembolsado", pv, nil, false).Body.String()
+	for _, want := range []string{"Reembolso registrado.", "Reembolsado el", "Comprobante del reembolso", "Caseta, no gasolina",
+		"Subido", "Aprobado", "Corregido", "categoría de Gasolina a Casetas", "Reembolsado"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("gasto page missing %q", want)
+		}
+	}
+	if strings.Contains(body, "Eliminar gasto") {
+		t.Error("a reembolsado gasto offers Eliminar")
+	}
+	if rec := doForm(t, a, jefe, g.Eliminar, "POST", "/gastos/x/eliminar", pv, url.Values{"motivo": {"x"}}, false); rec.Code != http.StatusConflict {
+		t.Errorf("delete once reembolsado = %d", rec.Code)
+	}
+
+	// Another gasto, deleted with its reason: out of the month's table.
+	rec = postMultipart(t, a, vendedor, g.Subir, "/gastos", nil, map[string]string{"categoria": "otros", "pagado_con": "debito_cladex"},
+		map[string][2]string{"xml": {"f.xml", gastoTestXML("20000000-0000-0000-0000-000000000002", today)}})
+	other := strings.TrimPrefix(pathOf(rec)[strings.Index(pathOf(rec), "guardado="):], "guardado=")
+	if rec := doForm(t, a, jefe, g.Eliminar, "POST", "/gastos/x/eliminar", map[string]string{"id": other}, url.Values{"motivo": {"Duplicado"}}, false); rec.Code != http.StatusSeeOther {
+		t.Fatalf("delete = %d %s", rec.Code, rec.Body.String())
+	}
+	if body := doForm(t, a, jefe, g.List, "GET", "/gastos", nil, nil, false).Body.String(); strings.Contains(body, `id="g-`+other+`"`) {
+		t.Error("a deleted gasto is in the month's table")
+	}
+	if body := doForm(t, a, jefe, g.Ver, "GET", "/gastos/x", map[string]string{"id": other}, nil, false).Body.String(); !strings.Contains(body, "Eliminado: Duplicado") {
+		t.Error("deleted gasto's page")
+	}
 }

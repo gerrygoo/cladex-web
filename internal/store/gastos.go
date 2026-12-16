@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -86,7 +87,28 @@ type Gasto struct {
 	Refacturacion string
 	SAT           SATCheck
 	EFOS          EFOSCheck
+	// Who approved or rejected it last, and why rejected.
+	ReviewedByName string
+	ReviewedAt     string
+	RechazoMotivo  string
+	// ReembolsadoOn is the day its uploader was paid back, "" while not; its comprobante's
+	// name, "" without one.
+	ReembolsadoOn     string
+	ReembolsoFileName string
+	// DeletedAt and DeleteMotivo say it was deleted; ReplacedBy, by which gasto.
+	DeletedAt    string
+	DeleteMotivo string
+	ReplacedBy   int64
 }
+
+// ReembolsoPendiente reports an approved gasto paid with its uploader's own money and not
+// yet paid back to them.
+func (g Gasto) ReembolsoPendiente() bool {
+	return g.OwnMoney() && g.Status == GastoAprobado && g.ReembolsadoOn == "" && g.DeletedAt == "" && g.ReplacedBy == 0
+}
+
+// Gone reports a deleted or replaced gasto.
+func (g Gasto) Gone() bool { return g.DeletedAt != "" || g.ReplacedBy != 0 }
 
 // EfectivoLimit is the cash amount from which a gasto is possibly not deductible
 // (#96 §3 d): $2,000.00.
@@ -229,20 +251,25 @@ func (s *Store) RecordGasto(ctx context.Context, userID int64, approver bool, to
 		if err := uuidRecorded(ctx, tx, uuid); err != nil {
 			return err
 		}
+		name := gastoName(x.Emisor.Nombre, total, x.Moneda, issued)
 		if motivos := gastoRefusals(x, emisor); len(motivos) > 0 {
 			iid, err := in.insert(ctx, tx, IntentoPedirRefacturacion, strings.Join(motivos, " "), 0)
-			if err == nil {
-				outcome = &GastoRefused{Motivos: motivos, IntentoID: iid}
+			if err != nil {
+				return err
 			}
-			return err
+			outcome = &GastoRefused{Motivos: motivos, IntentoID: iid}
+			return gastoEvent(ctx, tx, 0, iid, EventoBloqueado, "Intentó subir la factura de "+name+"; no se pudo: "+strings.Join(motivos, " "),
+				issued[:7], today, userID)
 		}
 		if x.Receptor.UsoCFDI != "G03" && !g.UsoConfirmed {
 			motivo := usoMotivo(x.Receptor.UsoCFDI)
 			iid, err := in.insert(ctx, tx, IntentoPorConfirmar, motivo, 0)
-			if err == nil {
-				outcome = &GastoNeedsConfirm{Motivo: motivo, IntentoID: iid}
+			if err != nil {
+				return err
 			}
-			return err
+			outcome = &GastoNeedsConfirm{Motivo: motivo, IntentoID: iid}
+			return gastoEvent(ctx, tx, 0, iid, EventoPorConfirmar, "Subió la factura de "+name+"; se le preguntó si seguir: "+motivo,
+				issued[:7], today, userID)
 		}
 		err := tx.QueryRowContext(ctx, `
 			INSERT INTO gastos (uuid, folio, issued_on, emisor_rfc, emisor_nombre, concepto, moneda, subtotal, iva, total,
@@ -258,18 +285,32 @@ func (s *Store) RecordGasto(ctx context.Context, userID int64, approver bool, to
 		if err != nil {
 			return err
 		}
+		detail := fmt.Sprintf("Subió el gasto de %s (%s, %s).", name, GastoCategoriaLabels[g.Categoria], strings.ToLower(GastoPagoLabels[g.PagadoCon]))
+		if approver {
+			detail += " Aprobado al subirlo."
+		}
+		if err := gastoEvent(ctx, tx, id, 0, EventoSubido, detail, issued[:7], today, userID); err != nil {
+			return err
+		}
 		if g.IntentoID != 0 {
 			if _, err := tx.ExecContext(ctx, `UPDATE gasto_intentos SET state = ?, gasto_id = ? WHERE id = ?`,
 				IntentoSubido, id, g.IntentoID); err != nil {
 				return err
 			}
+			if err := gastoEvent(ctx, tx, id, g.IntentoID, EventoSinRefacturar, "La subió con «No me permitieron refacturar»: "+usoMotivo(x.Receptor.UsoCFDI),
+				issued[:7], today, userID); err != nil {
+				return err
+			}
 		}
-		if err := resolveIntentos(ctx, tx, x, in, id); err != nil {
+		if err := resolveIntentos(ctx, tx, x, in, id, today); err != nil {
 			return err
 		}
 		if motivo := formaMotivo(x.FormaPago, g.PagadoCon); motivo != "" {
-			_, err := in.insert(ctx, tx, IntentoPedirRefacturacion, motivo, id)
-			return err
+			iid, err := in.insert(ctx, tx, IntentoPedirRefacturacion, motivo, id)
+			if err != nil {
+				return err
+			}
+			return gastoEvent(ctx, tx, id, iid, EventoFormaDistinta, motivo, issued[:7], today, userID)
 		}
 		return nil
 	})
@@ -414,7 +455,7 @@ func refacturacionPendiente(ctx context.Context, tx *sql.Tx, id int64) error {
 // uploader's open ones whose factura it replaces (its CfdiRelacionados name it) or that
 // came from the same emisor for the same total. Each one's pendiente is completed, and a
 // gasto saved with it (d) is replaced by this one.
-func resolveIntentos(ctx context.Context, tx *sql.Tx, x *cfdi.Comprobante, in intento, id int64) error {
+func resolveIntentos(ctx context.Context, tx *sql.Tx, x *cfdi.Comprobante, in intento, id int64, today string) error {
 	related := map[string]bool{}
 	if x.Relacionados != nil {
 		for _, c := range x.Relacionados.CFDIs {
@@ -462,6 +503,10 @@ func resolveIntentos(ctx context.Context, tx *sql.Tx, x *cfdi.Comprobante, in in
 				WHERE id = ? AND replaced_by IS NULL`, id, m.gasto); err != nil {
 				return err
 			}
+			if err := gastoEvent(ctx, tx, m.gasto, m.id, EventoReemplazado, "La factura corregida reemplazó a la anterior; la refacturación quedó completa.",
+				in.issuedOn[:7], today, in.userID); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -504,7 +549,15 @@ func (s *Store) CancelIntento(ctx context.Context, userID, id int64) error {
 		if n, _ := res.RowsAffected(); n == 0 {
 			return ErrBadTransition
 		}
-		return refacturacionPendiente(ctx, tx, id)
+		if err := refacturacionPendiente(ctx, tx, id); err != nil {
+			return err
+		}
+		var motivo, issued string
+		if err := tx.QueryRowContext(ctx, `SELECT motivo, issued_on FROM gasto_intentos WHERE id = ?`, id).Scan(&motivo, &issued); err != nil {
+			return err
+		}
+		return gastoEvent(ctx, tx, 0, id, EventoRefacturacion, "Canceló la subida para pedir la refacturación: "+motivo,
+			issued[:7], MexicoCityToday(), userID)
 	})
 }
 
@@ -536,8 +589,10 @@ const gastoSelect = `
 		g.pagado_con, COALESCE(g.comentario, ''), g.status, COALESCE(g.pdf_name, ''), g.created_by, u.name, g.created_at,
 		g.sin_refacturar, COALESCE((SELECT i.motivo FROM gasto_intentos i WHERE i.gasto_id = g.id AND i.state = 'pedir_refacturacion'
 			ORDER BY i.id DESC LIMIT 1), ''),
-		COALESCE(g.sat_estado, ''), COALESCE(g.sat_nota, ''), COALESCE(g.sat_revisado_at, ''), g.efos, COALESCE(g.efos_nota, '')
-	FROM gastos g JOIN users u ON u.id = g.created_by`
+		COALESCE(g.sat_estado, ''), COALESCE(g.sat_nota, ''), COALESCE(g.sat_revisado_at, ''), g.efos, COALESCE(g.efos_nota, ''),
+		COALESCE(ru.name, ''), COALESCE(g.reviewed_at, ''), COALESCE(g.rechazo_motivo, ''), COALESCE(g.reembolsado_on, ''),
+		COALESCE(g.reembolso_file_name, ''), COALESCE(g.deleted_at, ''), COALESCE(g.delete_motivo, ''), COALESCE(g.replaced_by, 0)
+	FROM gastos g JOIN users u ON u.id = g.created_by LEFT JOIN users ru ON ru.id = g.reviewed_by`
 
 func scanGasto(row interface{ Scan(...any) error }) (*Gasto, error) {
 	var g Gasto
@@ -546,7 +601,8 @@ func scanGasto(row interface{ Scan(...any) error }) (*Gasto, error) {
 	err := row.Scan(&g.ID, &g.UUID, &g.Folio, &g.IssuedOn, &g.EmisorRFC, &g.EmisorNombre, &g.Concepto, &g.Moneda,
 		&g.Subtotal, &g.IVA, &g.Total, &g.FormaPago, &g.MetodoPago, &g.UsoCFDI, &g.Categoria,
 		&g.PagadoCon, &g.Comentario, &g.Status, &g.PDFName, &g.CreatedBy, &g.CreatedByName, &g.CreatedAt,
-		&g.SinRefacturar, &g.Refacturacion, &g.SAT.Estado, &g.SAT.Nota, &g.SAT.At, &efos, &efosNota)
+		&g.SinRefacturar, &g.Refacturacion, &g.SAT.Estado, &g.SAT.Nota, &g.SAT.At, &efos, &efosNota,
+		&g.ReviewedByName, &g.ReviewedAt, &g.RechazoMotivo, &g.ReembolsadoOn, &g.ReembolsoFileName, &g.DeletedAt, &g.DeleteMotivo, &g.ReplacedBy)
 	g.EFOS = scanEFOS(efos, efosNota, g.SAT.At)
 	return &g, err
 }
@@ -563,32 +619,20 @@ func (s *Store) GastoByID(ctx context.Context, id int64) (*Gasto, error) {
 	return g, nil
 }
 
-// ListGastos is the gastos of month (YYYY-MM), by day, then as uploaded; one replaced by
-// its refacturación is left out.
+// ListGastos is the gastos of month (YYYY-MM), by day, then as uploaded; one deleted or
+// replaced by its refacturación is left out.
 func (s *Store) ListGastos(ctx context.Context, month string) ([]Gasto, error) {
-	rows, err := s.db.QueryContext(ctx, gastoSelect+` WHERE substr(g.issued_on, 1, 7) = ? AND g.replaced_by IS NULL ORDER BY g.issued_on, g.id`, month)
-	if err != nil {
-		return nil, fmt.Errorf("store: gastos of %s: %w", month, err)
-	}
-	defer rows.Close()
-	var out []Gasto
-	for rows.Next() {
-		g, err := scanGasto(rows)
-		if err != nil {
-			return nil, fmt.Errorf("store: gastos of %s: %w", month, err)
-		}
-		out = append(out, *g)
-	}
-	return out, rows.Err()
+	return s.gastos(ctx, `substr(g.issued_on, 1, 7) = ? AND g.deleted_at IS NULL AND g.replaced_by IS NULL ORDER BY g.issued_on, g.id`, month)
 }
 
-// GastoFile is the gasto's XML (tipo "xml") or PDF (tipo "pdf"): its name, content type
-// and bytes; "" as the name when there is none.
+// GastoFile is the gasto's XML (tipo "xml"), PDF ("pdf") or reembolso's comprobante
+// ("reembolso"): its name, content type and bytes; "" as the name when there is none.
 func (s *Store) GastoFile(ctx context.Context, id int64, tipo string) (name, ctype string, data []byte, err error) {
 	var uuid, xmlDoc string
-	var pdfName sql.NullString
-	var pdf []byte
-	err = s.db.QueryRowContext(ctx, `SELECT uuid, xml, pdf_name, pdf FROM gastos WHERE id = ?`, id).Scan(&uuid, &xmlDoc, &pdfName, &pdf)
+	var pdfName, reembolsoName sql.NullString
+	var pdf, reembolso []byte
+	err = s.db.QueryRowContext(ctx, `SELECT uuid, xml, pdf_name, pdf, reembolso_file_name, reembolso_file FROM gastos WHERE id = ?`, id).
+		Scan(&uuid, &xmlDoc, &pdfName, &pdf, &reembolsoName, &reembolso)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", nil, nil
 	}
@@ -601,6 +645,10 @@ func (s *Store) GastoFile(ctx context.Context, id int64, tipo string) (name, cty
 	case "pdf":
 		if pdfName.Valid && len(pdf) > 0 {
 			return pdfName.String, "application/pdf", pdf, nil
+		}
+	case "reembolso":
+		if reembolsoName.Valid && len(reembolso) > 0 {
+			return reembolsoName.String, http.DetectContentType(reembolso), reembolso, nil
 		}
 	}
 	return "", "", nil, nil

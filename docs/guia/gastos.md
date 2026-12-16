@@ -69,12 +69,48 @@ Un gasto queda **Pendiente de aprobación** hasta que alguien con el [permiso pa
 gastos](administracion.md#permiso-para-aprobar-gastos) lo aprueba o lo rechaza. Los gastos
 que sube alguien con ese permiso se **aprueban solos**.
 
+Si tienes el permiso, arriba de la tabla del mes ves **Por aprobar**: los gastos que
+esperan, de cualquier mes, con su botón **Aprobar**. Para rechazar uno, ábrelo (haz clic en
+el emisor), escribe el **motivo del rechazo** y pulsa **Rechazar**. Un gasto rechazado se
+puede aprobar después, si fue un error.
+
+## Reembolsos
+
+Un gasto pagado con **dinero propio** (efectivo, tarjeta de débito personal o tarjeta de
+crédito personal) queda como **Reembolso pendiente** en cuanto se aprueba. Si tienes el
+permiso, ves en **Reembolsos pendientes** cuánto se le debe a cada persona y el total.
+
+Cuando se le paga, abre el gasto, escribe la **fecha** en que se pagó y, si quieres, sube el
+**comprobante** (PDF o imagen), y pulsa **Marcar como reembolsado**. Un gasto pagado por
+CLADEX (transferencia o tarjeta de débito de CLADEX) nunca queda como reembolso pendiente.
+
+## Corregir o eliminar un gasto
+
+Si tienes el permiso, en la página del gasto puedes:
+
+- **Corregir** su categoría, cómo se pagó o su comentario. Los montos y los datos de la
+  factura no se corrigen: vienen del XML. Si cambias cómo se pagó, se vuelve a comparar con
+  la factura: si ahora coincide, la refacturación pendiente se completa; si no, se crea una.
+- **Eliminar** el gasto, con su motivo. Deja de contar en la tabla y en los totales, pero se
+  conserva con su historial.
+
+Un gasto ya reembolsado no se puede rechazar, corregir ni eliminar.
+
+## Historial
+
+Cada gasto tiene su **historial** al final de su página: quién lo subió, aprobó, rechazó,
+corrigió, eliminó o marcó como reembolsado, y cuándo. También quedan las diferencias de
+forma de pago, las facturas subidas con "No me permitieron refacturar" y la refacturación
+que lo reemplazó. Lo que se hace con el mes ya cerrado lleva la etiqueta **después del
+cierre**.
+
 ## Ver los gastos del mes
 
 Abajo del formulario están los gastos del mes, del día más antiguo al más reciente. Cada uno
 muestra su fecha, quién lo subió, la categoría, el emisor, el concepto, el subtotal, el IVA,
 el total, cómo se pagó, su estado, el comentario y sus archivos (**XML** y **PDF**). Usa
-**Mes anterior** y **Mes siguiente** para cambiar de mes.
+**Mes anterior** y **Mes siguiente** para cambiar de mes. Haz clic en el emisor para abrir
+el gasto. Un gasto eliminado, o reemplazado por su refacturación, ya no aparece.
 
 Un gasto entra al mes de la **fecha de su factura**.
 

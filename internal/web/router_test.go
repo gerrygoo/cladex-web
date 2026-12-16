@@ -120,7 +120,13 @@ var appRoutes = []route{
 	{"GET", "/flujo-de-efectivo", true},
 	{"GET", "/gastos", false},
 	{"POST", "/gastos", false},
+	{"GET", "/gastos/1", false},
 	{"GET", "/gastos/1/xml", false},
+	{"POST", "/gastos/1/aprobar", false},
+	{"POST", "/gastos/1/rechazar", false},
+	{"POST", "/gastos/1/reembolso", false},
+	{"POST", "/gastos/1/corregir", false},
+	{"POST", "/gastos/1/eliminar", false},
 	{"POST", "/gastos/intentos/1/subir", false},
 	{"POST", "/gastos/intentos/1/cancelar", false},
 	{"GET", "/flujo-de-efectivo/excel", true},
@@ -252,10 +258,13 @@ func TestRoutesEnforceAdminGate(t *testing.T) {
 			rec := httptest.NewRecorder()
 			mux.ServeHTTP(rec, req)
 
+			// RequireAdmin's own 403, not a handler's (the gastos permission answers 403
+			// with its own message, as a permission other than admin).
+			gated := rec.Code == http.StatusForbidden && strings.TrimSpace(rec.Body.String()) == forbiddenMessage
 			switch {
-			case rt.adminOnly && rec.Code != http.StatusForbidden:
-				t.Fatalf("status = %d, want 403: an admin-only route answered a vendedor", rec.Code)
-			case !rt.adminOnly && rec.Code == http.StatusForbidden:
+			case rt.adminOnly && !gated:
+				t.Fatalf("status = %d, want RequireAdmin's 403: an admin-only route answered a vendedor", rec.Code)
+			case !rt.adminOnly && gated:
 				t.Fatalf("status = 403: a vendedor route is gated behind RequireAdmin")
 			}
 			// A signed-in vendedor must never be bounced back to the login page either —

@@ -1,6 +1,6 @@
 # Gastos de operación
 
-Design for #96, started 2026-12-15; G1 (the permission) built and deployed; G2 (upload) and G3 (validation) built. Cladex's operating
+Design for #96, started 2026-12-15; G1 (the permission) built and deployed; G2 (upload), G3 (validation) and G4 (approval, reembolsos, corrections, deletion, per-gasto history in gasto_eventos) built. G5 makes the month-wide history list from the same events. Cladex's operating
 expenses (gasolina, alimentos, casetas, hospedaje, otros) uploaded with their CFDI XML,
 validated on upload, approved, reembolsados and closed by month, and fed into the flujo
 de efectivo (#95, [flujo-de-efectivo.md](flujo-de-efectivo.md)) as Gastos de operación,
@@ -43,6 +43,6 @@ apart from the costo de venta (cuentas por pagar, #94).
 | G1 ✅ | The gastos permission on Usuarios |
 | G2 ✅ | Upload a gasto: XML parsed, category, "¿Cómo pagaste?", comment; duplicates refused |
 | G3 ✅ | Validation (a–d, f) and the "Pedir refacturación" pendiente |
-| G4 | Approval and reembolsos |
+| G4 ✅ | Approval and reembolsos |
 | G5 | Monthly table, filters, totals; month close and its reminder; history |
 | G6 | Gastos de operación in the flujo de efectivo |

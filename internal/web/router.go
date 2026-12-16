@@ -217,7 +217,13 @@ func NewMux(build Build, staticFS fs.FS, guide *guia.Guide, db *store.Store, coo
 	// Gastos de operación (#96): every user uploads them and sees everyone's.
 	mux.Handle("GET /gastos", authed(gastos.List))
 	mux.Handle("POST /gastos", authed(gastos.Subir))
+	mux.Handle("GET /gastos/{id}", authed(gastos.Ver))
 	mux.Handle("GET /gastos/{id}/{tipo}", authed(gastos.Archivo))
+	mux.Handle("POST /gastos/{id}/aprobar", authed(gastos.Aprobar))
+	mux.Handle("POST /gastos/{id}/rechazar", authed(gastos.Rechazar))
+	mux.Handle("POST /gastos/{id}/reembolso", authed(gastos.Reembolsar))
+	mux.Handle("POST /gastos/{id}/corregir", authed(gastos.Corregir))
+	mux.Handle("POST /gastos/{id}/eliminar", authed(gastos.Eliminar))
 	mux.Handle("POST /gastos/intentos/{id}/subir", authed(gastos.SubirIntento))
 	mux.Handle("POST /gastos/intentos/{id}/cancelar", authed(gastos.CancelarIntento))
 	// Flujo de efectivo (#95): both cuentas in one list, admins only.
