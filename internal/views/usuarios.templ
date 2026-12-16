@@ -14,6 +14,14 @@ func roleLabel(role string) string {
 	return "Vendedor"
 }
 
+// yesNo is a flag as the tables show it.
+func yesNo(b bool) string {
+	if b {
+		return "Sí"
+	}
+	return "No"
+}
+
 templ UsersList(users []store.User, currentUserID int64, lv ListView, successMsg string, errorMsg string, user *NavUser) {
 	@Layout("Usuarios", user) {
 		<div class="page-title">
@@ -30,6 +38,7 @@ templ UsersList(users []store.User, currentUserID int64, lv ListView, successMsg
 						@columnHeader(lv, "Usuario", "username", textFilter)
 						@columnHeader(lv, "Nombre", "name", textFilter)
 						@columnHeader(lv, "Rol", "role", userRoleFilter)
+						@columnHeader(lv, "Aprueba gastos", "gastos", userGastosFilter)
 						@columnHeader(lv, "Estado", "status", userStatusFilter)
 						<th><span class="visually-hidden">Acciones</span></th>
 					</tr>
@@ -56,6 +65,23 @@ templ UsersList(users []store.User, currentUserID int64, lv ListView, successMsg
 											</select>
 										}
 										<button type="submit">Guardar rol</button>
+									</form>
+								}
+							</td>
+							<td>
+								if u.ID == currentUserID {
+									{ yesNo(u.ApprovesExpenses) }
+								} else {
+									<form method="post" action={ templ.URL("/usuarios/" + strconv.FormatInt(u.ID, 10) + "/gastos") }>
+										if u.ApprovesExpenses {
+											<input type="hidden" name="aprueba" value="0"/>
+											{ "Sí " }
+											<button type="submit">Quitar<span class="visually-hidden">{ " permiso de gastos a " + u.Username }</span></button>
+										} else {
+											<input type="hidden" name="aprueba" value="1"/>
+											{ "No " }
+											<button type="submit">Dar permiso<span class="visually-hidden">{ " de gastos a " + u.Username }</span></button>
+										}
 									</form>
 								}
 							</td>

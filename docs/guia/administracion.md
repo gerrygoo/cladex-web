@@ -211,6 +211,19 @@ copia. Entras con tu mismo usuario y contraseña.
 
 No puedes cambiar tu propio rol.
 
+## Permiso para aprobar gastos
+
+Quien tiene este permiso aprueba o rechaza los gastos de operación de los demás, marca los
+reembolsos como pagados, corrige o elimina gastos y sube gastos a un mes ya cerrado. Es
+aparte del rol: lo puede tener un administrador o un vendedor.
+
+1. En **Usuarios**, busca la fila del usuario. La columna **Aprueba gastos** dice *Sí* o
+   *No*.
+2. Haz clic en **Dar permiso** para dárselo, o en **Quitar** para quitárselo.
+
+Nadie lo tiene hasta que un administrador se lo da. No puedes cambiar tu propio permiso:
+otro administrador te lo da o te lo quita. Cada cambio queda registrado.
+
 ## Deshabilitar o habilitar un usuario
 
 1. En **Usuarios**, busca la fila del usuario.

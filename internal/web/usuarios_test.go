@@ -137,3 +137,49 @@ func TestUsuariosCannotDisableSelf(t *testing.T) {
 		t.Fatalf("self got disabled despite guard: %+v, %v", self, err)
 	}
 }
+
+// An admin gives and takes the gastos permission (#96) from someone else, vendedor or
+// not, but not from themselves.
+func TestUsuariosSetApprovesExpenses(t *testing.T) {
+	a := newTestAuth(t)
+	u := NewUsers(a.store)
+	ctx := context.Background()
+	adminID := createTestUser(t, a, "ana", "admin", "hunter2")
+	vendedorID := createTestUser(t, a, "emilio", "vendedor", "hunter2")
+	post := func(id int64, aprueba string) int {
+		t.Helper()
+		form := url.Values{"aprueba": {aprueba}}
+		req := withAuthCookie(t, a, adminID, httptest.NewRequest("POST", "/usuarios/"+itoa(id)+"/gastos", strings.NewReader(form.Encode())))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.SetPathValue("id", itoa(id))
+		rec := httptest.NewRecorder()
+		a.RequireAuth(a.RequireAdmin(http.HandlerFunc(u.SetApprovesExpenses))).ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if code := post(vendedorID, "1"); code != http.StatusSeeOther {
+		t.Fatalf("give = %d", code)
+	}
+	if got, _ := a.store.UserByID(ctx, vendedorID); !got.ApprovesExpenses || got.Role != "vendedor" {
+		t.Errorf("after giving: %+v", got)
+	}
+
+	req := withAuthCookie(t, a, adminID, httptest.NewRequest("GET", "/usuarios", nil))
+	rec := httptest.NewRecorder()
+	a.RequireAuth(a.RequireAdmin(http.HandlerFunc(u.List))).ServeHTTP(rec, req)
+	if body := rec.Body.String(); !strings.Contains(body, "Aprueba gastos") || !strings.Contains(body, "permiso de gastos a emilio") {
+		t.Error("the list doesn't show the permission with its Quitar button")
+	}
+
+	if code := post(vendedorID, "0"); code != http.StatusSeeOther {
+		t.Fatalf("take = %d", code)
+	}
+	if got, _ := a.store.UserByID(ctx, vendedorID); got.ApprovesExpenses {
+		t.Error("still on after taking it")
+	}
+	if code := post(adminID, "1"); code != http.StatusUnprocessableEntity {
+		t.Errorf("own = %d, want 422", code)
+	}
+	if got, _ := a.store.UserByID(ctx, adminID); got.ApprovesExpenses {
+		t.Error("an admin gave themselves the permission")
+	}
+}

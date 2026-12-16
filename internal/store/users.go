@@ -21,15 +21,17 @@ type User struct {
 	PasswordHash string
 	Role         string // "admin" or "vendedor"
 	DisabledAt   *string
+	// ApprovesExpenses is the gastos permission (#96), independent of Role.
+	ApprovesExpenses bool
 }
 
 // UserByUsername returns the user with the given username, or nil if none exists.
 func (s *Store) UserByUsername(ctx context.Context, username string) (*User, error) {
 	var u User
 	err := s.db.QueryRowContext(ctx, `
-		SELECT id, username, name, password_hash, role, disabled_at
+		SELECT id, username, name, password_hash, role, disabled_at, approves_expenses
 		FROM users WHERE username = ?`, username,
-	).Scan(&u.ID, &u.Username, &u.Name, &u.PasswordHash, &u.Role, &u.DisabledAt)
+	).Scan(&u.ID, &u.Username, &u.Name, &u.PasswordHash, &u.Role, &u.DisabledAt, &u.ApprovesExpenses)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -43,9 +45,9 @@ func (s *Store) UserByUsername(ctx context.Context, username string) (*User, err
 func (s *Store) UserByID(ctx context.Context, id int64) (*User, error) {
 	var u User
 	err := s.db.QueryRowContext(ctx, `
-		SELECT id, username, name, password_hash, role, disabled_at
+		SELECT id, username, name, password_hash, role, disabled_at, approves_expenses
 		FROM users WHERE id = ?`, id,
-	).Scan(&u.ID, &u.Username, &u.Name, &u.PasswordHash, &u.Role, &u.DisabledAt)
+	).Scan(&u.ID, &u.Username, &u.Name, &u.PasswordHash, &u.Role, &u.DisabledAt, &u.ApprovesExpenses)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -125,6 +127,7 @@ var userFilterColumns = []filterColumn{
 	{name: "username", expr: "username", kind: FilterText},
 	{name: "name", expr: "name", kind: FilterText},
 	{name: "role", expr: "role", kind: FilterEnum},
+	{name: "gastos", expr: "CASE WHEN approves_expenses = 1 THEN 'si' ELSE 'no' END", kind: FilterEnum},
 	{name: "status", expr: "CASE WHEN disabled_at IS NULL THEN 'activo' ELSE 'deshabilitado' END", kind: FilterEnum},
 }
 
@@ -133,7 +136,7 @@ var userFilterColumns = []filterColumn{
 func (s *Store) ListUsers(ctx context.Context, sort, dir string, filters Filters) ([]User, error) {
 	extra, args := filterWhere(ctx, userFilterColumns, filters)
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, username, name, password_hash, role, disabled_at
+		SELECT id, username, name, password_hash, role, disabled_at, approves_expenses
 		FROM users WHERE 1 = 1`+extra+`
 		`+orderByClause(userSortColumns, sort, dir), args...,
 	)
@@ -145,7 +148,7 @@ func (s *Store) ListUsers(ctx context.Context, sort, dir string, filters Filters
 	var users []User
 	for rows.Next() {
 		var u User
-		if err := rows.Scan(&u.ID, &u.Username, &u.Name, &u.PasswordHash, &u.Role, &u.DisabledAt); err != nil {
+		if err := rows.Scan(&u.ID, &u.Username, &u.Name, &u.PasswordHash, &u.Role, &u.DisabledAt, &u.ApprovesExpenses); err != nil {
 			return nil, fmt.Errorf("store: list users: %w", err)
 		}
 		users = append(users, u)
@@ -167,6 +170,14 @@ func (s *Store) SetUserDisabled(ctx context.Context, id int64, disabled bool) er
 	}
 	if err != nil {
 		return fmt.Errorf("store: set user %d disabled=%v: %w", id, disabled, err)
+	}
+	return nil
+}
+
+// SetUserApprovesExpenses turns the gastos permission (#96) on or off for user id.
+func (s *Store) SetUserApprovesExpenses(ctx context.Context, id int64, on bool) error {
+	if _, err := s.exec(ctx, `UPDATE users SET approves_expenses = ? WHERE id = ?`, on, id); err != nil {
+		return fmt.Errorf("store: set user %d approves expenses %v: %w", id, on, err)
 	}
 	return nil
 }

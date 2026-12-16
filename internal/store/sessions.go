@@ -16,6 +16,9 @@ type AuthenticatedUser struct {
 	Username string
 	Name     string
 	Role     string // "admin" or "vendedor"
+	// ApprovesExpenses is the gastos permission (#96): approve, reembolsar, correct or
+	// delete gastos and upload to a closed month. Admin or not.
+	ApprovesExpenses bool
 }
 
 // CreateSession inserts a new session for userID, expiring 14 days from now. tokenHash
@@ -38,14 +41,14 @@ func (s *Store) CreateSession(ctx context.Context, userID int64, tokenHash strin
 func (s *Store) SessionUser(ctx context.Context, tokenHash string) (*AuthenticatedUser, error) {
 	var u AuthenticatedUser
 	err := s.db.QueryRowContext(ctx, `
-		SELECT u.id, u.username, u.name, u.role
+		SELECT u.id, u.username, u.name, u.role, u.approves_expenses
 		FROM sessions s
 		JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = ?
 		  AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 		  AND u.disabled_at IS NULL`,
 		tokenHash,
-	).Scan(&u.ID, &u.Username, &u.Name, &u.Role)
+	).Scan(&u.ID, &u.Username, &u.Name, &u.Role, &u.ApprovesExpenses)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

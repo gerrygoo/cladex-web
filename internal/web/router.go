@@ -259,6 +259,7 @@ func NewMux(build Build, staticFS fs.FS, guide *guia.Guide, db *store.Store, coo
 
 	mux.Handle("GET /usuarios", admin(users.List))
 	mux.Handle("POST /usuarios/{id}/rol", admin(users.SetRole))
+	mux.Handle("POST /usuarios/{id}/gastos", admin(users.SetApprovesExpenses))
 	mux.Handle("POST /usuarios/{id}/deshabilitar", admin(users.SetDisabled(true)))
 	mux.Handle("POST /usuarios/{id}/habilitar", admin(users.SetDisabled(false)))
 

@@ -214,4 +214,5 @@ var (
 		FilterOption{"75", "Alta"}, FilterOption{"90", "Inminente"})
 	userRoleFilter   = enumFilter(FilterOption{store.RoleAdmin, "Administrador"}, FilterOption{store.RoleVendedor, "Vendedor"})
 	userStatusFilter = enumFilter(FilterOption{"activo", "Activo"}, FilterOption{"deshabilitado", "Deshabilitado"})
+	userGastosFilter = enumFilter(FilterOption{"si", "Sí"}, FilterOption{"no", "No"})
 )

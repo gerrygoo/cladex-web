@@ -70,6 +70,29 @@ func (u *Users) SetRole(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/usuarios?guardado=1", http.StatusSeeOther)
 }
 
+// SetApprovesExpenses handles POST /usuarios/{id}/gastos (#96): "aprueba" = "1" gives the
+// user the gastos permission (approve, reembolsar, correct or delete gastos, upload to a
+// closed month), anything else takes it away. Like the role, an admin can't change their
+// own: whoever has it is decided by someone else.
+func (u *Users) SetApprovesExpenses(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	authUser, _ := UserFromContext(ctx)
+	if id == authUser.ID {
+		u.renderListError(w, r, "No puedes cambiar tus propios permisos de gastos.")
+		return
+	}
+	if err := u.store.SetUserApprovesExpenses(ctx, id, r.FormValue("aprueba") == "1"); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/usuarios?guardado=1", http.StatusSeeOther)
+}
+
 // SetDisabled handles POST /usuarios/{id}/deshabilitar and .../habilitar. An admin
 // can't disable their own account — same self-lockout guard as SetRole.
 func (u *Users) SetDisabled(disabled bool) http.HandlerFunc {

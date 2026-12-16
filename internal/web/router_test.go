@@ -149,6 +149,7 @@ var appRoutes = []route{
 
 	{"GET", "/usuarios", true},
 	{"POST", "/usuarios/1/rol", true},
+	{"POST", "/usuarios/1/gastos", true},
 	{"POST", "/usuarios/1/deshabilitar", true},
 	{"POST", "/usuarios/1/habilitar", true},
 
