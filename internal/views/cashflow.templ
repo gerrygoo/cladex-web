@@ -61,6 +61,9 @@ templ CashFlowListPage(p CashFlowPage, user *NavUser) {
 				</p>
 			</div>
 		}
+		@cashFlowBalances(p)
+		@cashFlowSummaries(p)
+		<h2>Detalle</h2>
 		if len(p.Lines) == 0 {
 			if p.HasFilters() {
 				<p>Ninguna cuenta coincide con el filtro.</p>
@@ -157,4 +160,154 @@ templ cashFlowRow(l store.CashFlowLine) {
 			}
 		</td>
 	</tr>
+}
+
+// cashFlowBalances is the saldo en bancos: the current one of each moneda, marked when it
+// is old, the form to type a new one, and every one typed before.
+templ cashFlowBalances(p CashFlowPage) {
+	<section id="saldo-en-bancos" aria-labelledby="saldo-en-bancos-titulo">
+		<h2 id="saldo-en-bancos-titulo">Saldo en bancos</h2>
+		if p.Saved {
+			<p role="status">Saldo guardado.</p>
+		}
+		if cur := p.CurrentBalances(); len(cur) == 0 {
+			<p>Sin saldo capturado: el resumen muestra solo el neto de cada semana. Captúralo para ver con qué saldo cerrarías cada una.</p>
+		} else {
+			<ul>
+				for _, b := range cur {
+					<li>
+						{ bankBalanceText(b) }
+						if b.Stale(p.Today) {
+							{ " · " }
+							<strong class="overdue">Saldo desactualizado</strong>
+						}
+					</li>
+				}
+			</ul>
+		}
+		<details>
+			<summary>Actualizar el saldo en bancos</summary>
+			<form method="post" action="/flujo-de-efectivo/saldo" class="stage-form">
+				<label>
+					Saldo total en pesos (todas las cuentas en MXN)
+					<input type="text" name="mxn" inputmode="decimal" autocomplete="off"/>
+				</label>
+				<label>
+					Saldo total en dólares (todas las cuentas en USD)
+					<input type="text" name="usd" inputmode="decimal" autocomplete="off"/>
+				</label>
+				<label>
+					Fecha del saldo
+					<input type="date" name="fecha" value={ p.Today } max={ p.Today } required/>
+				</label>
+				<p class="hint">Deja vacío el que no cambió. Cada saldo se guarda aparte y queda en el historial.</p>
+				<button type="submit">Guardar saldo</button>
+			</form>
+		</details>
+		if len(p.Balances) > 0 {
+			<details>
+				<summary>Historial del saldo</summary>
+				<div class="table-scroll">
+					<table class="forecast-table">
+						<thead>
+							<tr>
+								<th scope="col">Fecha del saldo</th>
+								<th scope="col">Moneda</th>
+								<th scope="col" class="num">Saldo</th>
+								<th scope="col">Capturado por</th>
+								<th scope="col">Capturado el</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, b := range p.Balances {
+								<tr>
+									<th scope="row">{ dateText(b.AsOf) }</th>
+									<td>{ b.Moneda }</td>
+									<td class="num">{ payableAmount(b.Amount, b.Moneda) }</td>
+									<td>{ b.CreatedByName }</td>
+									<td>@Timestamp(b.CreatedAt)</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			</details>
+		}
+	</section>
+}
+
+// cashFlowSummaries are the lines shown by week (and, folded, by month), one table per
+// moneda, with the projected closing balance when there is a saldo en bancos.
+templ cashFlowSummaries(p CashFlowPage) {
+	<section aria-labelledby="resumen-titulo">
+		<h2 id="resumen-titulo">Resumen</h2>
+		if !p.Projects {
+			<p class="hint">Con el filtro de tipo o de estado, el resumen suma solo lo que se ve y no proyecta el saldo en bancos.</p>
+		}
+		if len(p.Summaries) == 0 {
+			<p>Nada que resumir.</p>
+		}
+		for _, sum := range p.Summaries {
+			<h3>{ "Por semana, en " + sum.Moneda }</h3>
+			@cashFlowSummaryTable(sum, sum.Weeks, true)
+			<details>
+				<summary>{ "Por mes, en " + sum.Moneda }</summary>
+				@cashFlowSummaryTable(sum, sum.Months, false)
+			</details>
+		}
+	</section>
+}
+
+templ cashFlowSummaryTable(sum store.CashFlowSummary, rows []store.CashFlowBucket, weeks bool) {
+	<div class="table-scroll">
+		<table class="forecast-table">
+			<thead>
+				<tr>
+					<th scope="col">
+						if weeks {
+							Semana
+						} else {
+							Mes
+						}
+					</th>
+					<th scope="col" class="num">Por cobrar</th>
+					<th scope="col" class="num">Por pagar</th>
+					<th scope="col" class="num">Neto</th>
+					if sum.Balance != nil {
+						<th scope="col" class="num">Saldo al cierre</th>
+					}
+				</tr>
+			</thead>
+			<tbody>
+				for _, b := range rows {
+					<tr>
+						<th scope="row">
+							if weeks {
+								{ cashFlowWeekText(b) }
+							} else {
+								{ cashFlowMonthText(b) }
+							}
+						</th>
+						<td class="num">{ b.Cobrar.String() }</td>
+						<td class="num">{ b.Pagar.String() }</td>
+						<td class="num">{ payableAmount(b.Neto(), sum.Moneda) }</td>
+						if sum.Balance != nil {
+							<td class="num">
+								if b.Closing < 0 {
+									<strong class="overdue">{ payableAmount(b.Closing, sum.Moneda) }</strong>
+									<br/>
+									<small>Te quedas corto</small>
+								} else {
+									{ payableAmount(b.Closing, sum.Moneda) }
+								}
+							</td>
+						}
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	if sum.Balance != nil {
+		<p class="hint">{ "Saldo al cierre: el saldo en bancos (" + bankBalanceText(*sum.Balance) + "), más lo que entra, menos lo que sale, semana tras semana; lo vencido cuenta primero." }</p>
+	}
 }

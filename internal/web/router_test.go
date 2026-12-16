@@ -118,6 +118,7 @@ var appRoutes = []route{
 	{"GET", "/cuentas-por-pagar", true},
 	{"GET", "/cuentas-por-cobrar", true},
 	{"GET", "/flujo-de-efectivo", true},
+	{"POST", "/flujo-de-efectivo/saldo", true},
 	{"POST", "/proyectos/QA0001/ordenes-de-compra/1/cuenta/condiciones", true},
 	{"POST", "/proyectos/QA0001/ordenes-de-compra/1/cuenta/factura", true},
 	{"POST", "/proyectos/QA0001/ordenes-de-compra/1/cuenta/factura/ignorar", true},

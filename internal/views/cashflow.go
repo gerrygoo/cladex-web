@@ -36,12 +36,21 @@ type CashFlowPage struct {
 	Today           string
 	// The filters, as the URL gives them; "" is all.
 	Tipo, Estado, Moneda, Periodo string
+	// Summaries are the lines shown by week and by month, per moneda. They project the
+	// saldo en bancos only when Projects: with a Tipo or Estado filter the neto is not
+	// everything that comes in and goes out.
+	Summaries []store.CashFlowSummary
+	Projects  bool
+	// Balances is every saldo en bancos typed, latest first; Saved is "1" right after
+	// typing one.
+	Balances []store.BankBalance
+	Saved    bool
 }
 
 // NewCashFlowPage keeps the lines of cf that pass the filters in q, ignoring values it
-// doesn't know.
-func NewCashFlowPage(cf *store.CashFlow, today string, q url.Values) CashFlowPage {
-	p := CashFlowPage{PendingInvoices: cf.PendingInvoices, Today: today,
+// doesn't know, and sums them; balances is the saldo en bancos history, latest first.
+func NewCashFlowPage(cf *store.CashFlow, today string, q url.Values, balances []store.BankBalance) CashFlowPage {
+	p := CashFlowPage{PendingInvoices: cf.PendingInvoices, Today: today, Balances: balances, Saved: q.Get("saldo") == "1",
 		Tipo: q.Get("tipo"), Estado: q.Get("estado"), Moneda: q.Get("moneda"), Periodo: q.Get("periodo")}
 	if _, ok := store.CashFlowKinds[p.Tipo]; !ok {
 		p.Tipo = ""
@@ -68,7 +77,61 @@ func NewCashFlowPage(cf *store.CashFlow, today string, q url.Values) CashFlowPag
 		}
 		p.Lines = append(p.Lines, l)
 	}
+	p.Projects = p.Tipo == "" && p.Estado == ""
+	current := map[string]store.BankBalance{}
+	if p.Projects {
+		current = store.CurrentBankBalances(balances)
+		if p.Moneda != "" {
+			current = map[string]store.BankBalance{p.Moneda: current[p.Moneda]}
+			if current[p.Moneda].AsOf == "" {
+				delete(current, p.Moneda)
+			}
+		}
+	}
+	p.Summaries = store.SummarizeCashFlow(p.Lines, today, current)
 	return p
+}
+
+// CurrentBalances is each moneda's latest saldo en bancos, pesos first.
+func (p CashFlowPage) CurrentBalances() []store.BankBalance {
+	cur := store.CurrentBankBalances(p.Balances)
+	var out []store.BankBalance
+	for _, m := range []string{"MXN", "USD"} {
+		if b, ok := cur[m]; ok {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+// monthNames are the months as a summary row names them.
+var monthNames = [...]string{"Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto",
+	"Septiembre", "Octubre", "Noviembre", "Diciembre"}
+
+// cashFlowWeekText names a week row: "Vencido", or "14/12/2026 al 20/12/2026".
+func cashFlowWeekText(b store.CashFlowBucket) string {
+	if b.Vencido {
+		return "Vencido"
+	}
+	return dateText(b.Start) + " al " + dateText(b.End)
+}
+
+// cashFlowMonthText names a month row: "Vencido", or "Diciembre 2026".
+func cashFlowMonthText(b store.CashFlowBucket) string {
+	if b.Vencido {
+		return "Vencido"
+	}
+	t, err := time.Parse("2006-01-02", b.Start)
+	if err != nil {
+		return b.Start
+	}
+	return monthNames[t.Month()-1] + " " + strconv.Itoa(t.Year())
+}
+
+// bankBalanceText is a saldo en bancos with its day: "$1,000.00 MXN, actualizado el
+// 01/12/2026".
+func bankBalanceText(b store.BankBalance) string {
+	return payableAmount(b.Amount, b.Moneda) + ", actualizado el " + dateText(b.AsOf)
 }
 
 // cashFlowPeriodEnd is the Sunday that closes the weeks-th week from today's (weeks

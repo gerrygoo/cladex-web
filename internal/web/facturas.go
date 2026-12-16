@@ -89,8 +89,55 @@ func (f *Facturas) FlujoDeEfectivo(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, err)
 		return
 	}
+	balances, err := f.store.BankBalances(ctx)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
 	user, _ := UserFromContext(ctx)
-	views.CashFlowListPage(views.NewCashFlowPage(cf, day, r.URL.Query()), navUserView(user)).Render(ctx, w)
+	views.CashFlowListPage(views.NewCashFlowPage(cf, day, r.URL.Query(), balances), navUserView(user)).Render(ctx, w)
+}
+
+// SaldoEnBancos handles POST /flujo-de-efectivo/saldo (#95, admins): the saldo en bancos
+// in pesos, in dólares or both ("mxn", "usd"), on day "fecha". Each is kept as a new row
+// of the history; an empty one is left as it was.
+func (f *Facturas) SaldoEnBancos(w http.ResponseWriter, r *http.Request) {
+	day := r.FormValue("fecha")
+	if _, err := time.Parse("2006-01-02", day); err != nil {
+		http.Error(w, "elige la fecha del saldo", http.StatusBadRequest)
+		return
+	}
+	amounts := map[string]money.Centavos{}
+	for _, m := range []string{"MXN", "USD"} {
+		raw := strings.TrimSpace(r.FormValue(strings.ToLower(m)))
+		if raw == "" {
+			continue
+		}
+		neg := strings.HasPrefix(raw, "-")
+		c, ok := centavosInput(strings.TrimPrefix(raw, "-"))
+		if !ok {
+			http.Error(w, "escribe el saldo en "+m+" como un monto, por ejemplo 125,000.50", http.StatusBadRequest)
+			return
+		}
+		if neg {
+			c = -c
+		}
+		amounts[m] = c
+	}
+	if len(amounts) == 0 {
+		http.Error(w, "escribe el saldo en pesos, en dólares o los dos", http.StatusBadRequest)
+		return
+	}
+	user, _ := UserFromContext(r.Context())
+	for _, m := range []string{"MXN", "USD"} {
+		if c, ok := amounts[m]; ok {
+			if err := f.store.RecordBankBalance(r.Context(), m, c, day, user.ID); err != nil {
+				serverError(w, r, err)
+				return
+			}
+		}
+	}
+	http.Redirect(w, r, "/flujo-de-efectivo?saldo=1#saldo-en-bancos", http.StatusSeeOther)
 }
 
 func (f *Facturas) load(w http.ResponseWriter, r *http.Request) *store.Comprobante {

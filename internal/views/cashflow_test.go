@@ -37,7 +37,7 @@ func TestNewCashFlowPage(t *testing.T) {
 	}}
 	page := func(q string) CashFlowPage {
 		v, _ := url.ParseQuery(q)
-		return NewCashFlowPage(cf, "2026-12-16", v)
+		return NewCashFlowPage(cf, "2026-12-16", v, nil)
 	}
 	for _, c := range []struct {
 		q    string
@@ -65,5 +65,35 @@ func TestNewCashFlowPage(t *testing.T) {
 	if len(tot) != 2 || tot[0].Moneda != "MXN" || tot[0].Cobrar != 1000 || tot[0].Pagar != 500 || tot[0].Neto() != 500 ||
 		tot[1].Moneda != "USD" || tot[1].Neto() != 50 {
 		t.Errorf("totals: %+v", tot)
+	}
+}
+
+// The summary projects the saldo en bancos only without a Tipo or Estado filter; with a
+// Moneda filter, only that moneda's.
+func TestCashFlowPageProjection(t *testing.T) {
+	cf := &store.CashFlow{Lines: []store.CashFlowLine{
+		{Kind: store.CashFlowCobrar, Currency: "MXN", Balance: 1000, DueOn: "2026-12-18", State: store.ReceivablePorVencer},
+	}}
+	balances := []store.BankBalance{{Moneda: "USD", Amount: 9, AsOf: "2026-12-10"}, {Moneda: "MXN", Amount: 50, AsOf: "2026-12-01"}}
+	page := func(q string) CashFlowPage {
+		v, _ := url.ParseQuery(q)
+		return NewCashFlowPage(cf, "2026-12-16", v, balances)
+	}
+	p := page("saldo=1")
+	if !p.Projects || !p.Saved || len(p.Summaries) != 2 || p.Summaries[0].Balance == nil || p.Summaries[0].Weeks[0].Closing != 1050 ||
+		len(p.CurrentBalances()) != 2 {
+		t.Errorf("unfiltered: %+v", p.Summaries)
+	}
+	if p := page("tipo=cobrar"); p.Projects || len(p.Summaries) != 1 || p.Summaries[0].Balance != nil {
+		t.Errorf("tipo filter projects: %+v", p.Summaries)
+	}
+	if p := page("moneda=USD"); len(p.Summaries) != 1 || p.Summaries[0].Moneda != "USD" || p.Summaries[0].Balance.Amount != 9 {
+		t.Errorf("USD filter: %+v", p.Summaries)
+	}
+	if got := cashFlowMonthText(store.CashFlowBucket{Start: "2027-01-01"}); got != "Enero 2027" {
+		t.Error(got)
+	}
+	if got := cashFlowWeekText(store.CashFlowBucket{Start: "2026-12-14", End: "2026-12-20"}); got != "14/12/2026 al 20/12/2026" {
+		t.Error(got)
 	}
 }

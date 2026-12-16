@@ -1306,7 +1306,7 @@ func TestFlujoDeEfectivo(t *testing.T) {
 			t.Errorf("flujo missing %q", want)
 		}
 	}
-	if strings.Contains(body, "en USD") {
+	if strings.Contains(body, "Neto en USD") || strings.Contains(body, "Por semana, en USD") {
 		t.Error("a USD total with no USD cuenta")
 	}
 	for _, q := range []string{"tipo=pagar", "moneda=USD"} {
@@ -1316,5 +1316,34 @@ func TestFlujoDeEfectivo(t *testing.T) {
 	}
 	if body := list("tipo=cobrar&moneda=MXN&periodo=13"); !strings.Contains(body, "A-153") || !strings.Contains(body, "Quitar filtros") {
 		t.Error("matching filters hide the cuenta")
+	}
+
+	// Saldo en bancos: without one there is no projection; typed, each week closes with it.
+	if body := list(""); !strings.Contains(body, "Sin saldo capturado") || strings.Contains(body, "Saldo al cierre") ||
+		!strings.Contains(body, "Por semana, en MXN") {
+		t.Error("without saldo en bancos")
+	}
+	saldo := func(form url.Values) int {
+		t.Helper()
+		return doForm(t, a, admin, adminOnly(a, f.SaldoEnBancos), "POST", "/flujo-de-efectivo/saldo", nil, form, false).Code
+	}
+	for _, bad := range []url.Values{{"fecha": {"2026-12-01"}}, {"mxn": {"100"}}, {"mxn": {"abc"}, "fecha": {"2026-12-01"}}} {
+		if code := saldo(bad); code != http.StatusBadRequest {
+			t.Errorf("%v = %d, want 400", bad, code)
+		}
+	}
+	if code := saldo(url.Values{"mxn": {"-1,500.50"}, "fecha": {"2026-12-01"}}); code != http.StatusSeeOther {
+		t.Fatalf("saldo = %d", code)
+	}
+	body = list("saldo=1")
+	for _, want := range []string{"Saldo guardado.", "-$1,500.50 MXN, actualizado el 01/12/2026", "Saldo desactualizado",
+		"Saldo al cierre", "Historial del saldo"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("with saldo, missing %q", want)
+		}
+	}
+	if vrec := doForm(t, a, vendedor, adminOnly(a, f.SaldoEnBancos), "POST", "/flujo-de-efectivo/saldo",
+		nil, url.Values{"mxn": {"1"}, "fecha": {"2026-12-01"}}, false); vrec.Code != http.StatusForbidden {
+		t.Errorf("vendedor saldo = %d, want 403", vrec.Code)
 	}
 }

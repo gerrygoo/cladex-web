@@ -1,6 +1,6 @@
 # Flujo de efectivo
 
-Designed 2026-12-15 for #95; F1 and F2 built 2026-12-15 (branch
+Designed 2026-12-15 for #95; F1–F3 built 2026-12-15 (branch
 `worktree-flujo-efectivo`). One admin-only view that puts what the
 clients owe Cladex (#93, Cuentas por cobrar) next to what Cladex owes its suppliers
 (#94, Cuentas por pagar), with a weekly and monthly summary, an optional projection
@@ -70,7 +70,9 @@ ISR, retención IVA, saldo, vencimiento, estado. Vencido group first, then by
 vencimiento. Filters: periodo (vencimiento between two days), tipo, estado, moneda,
 the same `Filters` the other lists use.
 
-**Summary**, per moneda: Vencido, then one row per week (and a monthly table) with por
+**Summary** (built: weekly table per moneda, monthly folded under it; with a Tipo or
+Estado filter it sums what is shown but doesn't project, since the neto is no longer
+everything), per moneda: Vencido, then one row per week (and a monthly table) with por
 cobrar, por pagar, neto and, with a bank balance, saldo proyectado al cierre. A week
 that closes below zero is marked.
 
@@ -85,7 +87,7 @@ the line, as it already does there.
 |---|---|---|
 | F1 ✅ | Retenciones split and amounts from facturas | parser, migration + backfill, receivable total from its factura, tests on sample XMLs with ISR and IVA retenidos |
 | F2 ✅ | The list | `ListCashFlow`, page, filters, Vencido group, O.C.-sin-factura notice |
-| F3 | Summary and bank balance | weekly/monthly tables, `bank_balances` with history, projection, stale mark |
+| F3 ✅ | Summary and bank balance | weekly/monthly tables, `bank_balances` with history, projection, stale mark |
 | F4 | Excel export | excelize, two sheets, same filters |
 
 Each slice ships on its own; F1 also fixes Cuentas por cobrar, which today shows the

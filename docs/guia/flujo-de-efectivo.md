@@ -5,7 +5,35 @@ entrar de los clientes ([Cuentas por cobrar](facturas.md#cuentas-por-cobrar)) y 
 salir a los proveedores ([Cuentas por pagar](ordenes-de-compra.md#cuentas-por-pagar)), para
 saber cómo viene el efectivo.
 
-## Qué se ve
+La página tiene tres partes: el **saldo en bancos**, el **resumen** por semana y por mes, y
+el **detalle**, una línea por cuenta.
+
+## Saldo en bancos
+
+Es opcional. Abre **Actualizar el saldo en bancos** y escribe el saldo total en pesos (la
+suma de todas las cuentas en pesos), el saldo total en dólares, o los dos, con la **fecha**
+del saldo, y haz clic en **Guardar saldo**. Deja vacío el que no cambió. Un sobregiro se
+escribe con signo menos (-1,500.00).
+
+Junto a cada saldo se ve su fecha (*actualizado el 01/12/2026*). Si tiene **más de 7 días**,
+se marca como **Saldo desactualizado**. Cada saldo que guardas queda en el **Historial del
+saldo**, con quién lo capturó y cuándo.
+
+## Resumen por semana y por mes
+
+Por cada moneda, una tabla por semana (de lunes a domingo) con lo **por cobrar**, lo **por
+pagar** y el **neto** (lo por cobrar menos lo por pagar). La primera fila, **Vencido**, junta
+lo que ya se debía. **Por mes, en MXN** (o USD) abre la misma tabla por mes.
+
+Si capturaste el saldo en bancos, cada fila trae además el **Saldo al cierre**: el saldo en
+bancos, más lo que entra, menos lo que sale, semana tras semana, empezando por lo vencido.
+Una semana que cierra en negativo se marca con **Te quedas corto**, para verlo con
+anticipación. Sin saldo capturado, el resumen muestra solo el neto.
+
+El resumen suma lo que se ve con los filtros. Con un filtro de **Tipo** o de **Estado** no
+proyecta el saldo, porque ya no es todo lo que entra y sale.
+
+## Qué se ve en el detalle
 
 Una línea por cada cuenta con saldo pendiente:
 
@@ -46,8 +74,8 @@ el **Estado** y la **Moneda**, y haz clic en **Filtrar**. El periodo cuenta sema
 a domingo; lo vencido siempre aparece, porque ya se debe. **Quitar filtros** regresa a la
 lista completa.
 
-## Totales
+## Totales del detalle
 
-Abajo hay, por moneda, lo **por cobrar**, lo **por pagar** y el **neto** (lo por cobrar
+Abajo del detalle hay, por moneda, lo **por cobrar**, lo **por pagar** y el **neto** (lo por cobrar
 menos lo por pagar) de las líneas que se ven. Pesos y dólares van **por separado**: la app no
 convierte; si necesitas todo en pesos, haz la conversión por fuera.
