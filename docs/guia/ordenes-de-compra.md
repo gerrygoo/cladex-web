@@ -138,19 +138,22 @@ No se puede confirmar si falta algo; la orden se queda en borrador y el campo di
 
 ## Tiempo de entrega del proveedor
 
-Un administrador anota cuánto tarda el proveedor en entregar, en **días hábiles** (de lunes
-a viernes, sin los [días inhábiles](administracion.md#días-inhábiles)), contados desde que
-se confirma la orden. Se puede anotar en el borrador o después de confirmarla.
+Un administrador anota cuánto tarda el proveedor en entregar, en **días** o en **semanas**,
+contados desde que se confirma la orden. Los días se cuentan de lunes a viernes, sin los
+[días inhábiles](administracion.md#días-inhábiles), y una semana son 5 de esos días. Se
+puede anotar en el borrador o después de confirmarla.
 
 1. En la orden de compra, en **Tiempo de entrega del proveedor**, escribe el **Mínimo**.
-   Si el proveedor da un rango («de 5 a 10 días hábiles»), escribe también el **Máximo**;
+   Si el proveedor da un rango («de 2 a 3 semanas»), escribe también el **Máximo**;
    si da un solo número («5 días»), deja el máximo vacío.
-2. Haz clic en **Guardar tiempo de entrega**.
+2. En **En**, elige **días** o **semanas**.
+3. Haz clic en **Guardar tiempo de entrega**.
 
 Una orden confirmada muestra la fecha esperada, p. ej. confirmada el lunes 04/01/2027:
 
-- de 5 a 10 días hábiles: *Entrega esperada: del 11/01/2027 al 18/01/2027*;
-- 5 días hábiles: *Entrega esperada: 11/01/2027*.
+- de 5 a 10 días: *Entrega esperada: del 11/01/2027 al 18/01/2027*;
+- 5 días: *Entrega esperada: 11/01/2027*;
+- de 2 a 3 semanas: *Entrega esperada: del 18/01/2027 al 25/01/2027*.
 
 Cada cambio queda en el historial del proyecto con quién lo hizo. Para quitarlo, deja los
 dos campos vacíos y guarda. Una revisión conserva el tiempo de entrega y lo sigue contando

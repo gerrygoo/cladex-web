@@ -43,28 +43,45 @@ func TestPOLeadTime(t *testing.T) {
 		t.Errorf("without a tiempo de entrega = %s", got)
 	}
 
-	for _, c := range [][2]int{{0, 5}, {10, 5}, {366, 0}, {-1, 0}, {5, 400}} {
-		if err := s.SetPOLeadTime(ctx, id, user, c[0], c[1]); !errors.Is(err, ErrBadLeadTime) {
-			t.Errorf("%v = %v, want ErrBadLeadTime", c, err)
+	for _, lt := range []LeadTime{{0, 5, false}, {10, 5, false}, {366, 0, false}, {-1, 0, false}, {5, 400, false},
+		{53, 0, true}, {2, 53, true}, {3, 2, true}} {
+		if err := s.SetPOLeadTime(ctx, id, user, lt); !errors.Is(err, ErrBadLeadTime) {
+			t.Errorf("%+v = %v, want ErrBadLeadTime", lt, err)
 		}
 	}
-	if err := s.SetPOLeadTime(ctx, id, user, 5, 10); err != nil {
+	if err := s.SetPOLeadTime(ctx, id, user, LeadTime{Min: 5, Max: 10}); err != nil {
 		t.Fatal(err)
 	}
 	p := po(id)
-	if p.LeadTimeText() != "5 a 10 días hábiles" || window(p) != "11/01-18/01" {
+	if p.LeadTimeText() != "5 a 10 días" || window(p) != "11/01-18/01" {
 		t.Errorf("5 a 10 = %q, %s", p.LeadTimeText(), window(p))
 	}
 	proj, _ := s.ProjectByFolio(ctx, "QA0001")
-	if want := "Tiempo de entrega de la orden de compra OC-QA0001-040127: 5 a 10 días hábiles, registrado por Rodolfo."; proj.LastBody != want {
+	if want := "Tiempo de entrega de la orden de compra OC-QA0001-040127: 5 a 10 días, registrado por Rodolfo."; proj.LastBody != want {
 		t.Errorf("history = %q, want %q", proj.LastBody, want)
 	}
-	// A single number: max = min counts as none.
-	if err := s.SetPOLeadTime(ctx, id, user, 5, 5); err != nil {
+	// Semanas are 5 días hábiles each: 2 a 3 semanas from Monday 4/01 is 18/01 to 25/01.
+	if err := s.SetPOLeadTime(ctx, id, user, LeadTime{Min: 2, Max: 3, Weeks: true}); err != nil {
 		t.Fatal(err)
 	}
-	if p = po(id); p.LeadMaxDays != 0 || p.LeadTimeText() != "5 días hábiles" || window(p) != "11/01-11/01" {
-		t.Errorf("5 = %+v, %s", p.LeadTimeText(), window(p))
+	if p = po(id); p.LeadTimeText() != "2 a 3 semanas" || window(p) != "18/01-25/01" {
+		t.Errorf("2 a 3 semanas = %q, %s", p.LeadTimeText(), window(p))
+	}
+	if proj, _ = s.ProjectByFolio(ctx, "QA0001"); proj.LastBody != "Tiempo de entrega de la orden de compra OC-QA0001-040127: 2 a 3 semanas, registrado por Rodolfo." {
+		t.Errorf("history = %q", proj.LastBody)
+	}
+	if err := s.SetPOLeadTime(ctx, id, user, LeadTime{Min: 1, Weeks: true}); err != nil {
+		t.Fatal(err)
+	}
+	if p = po(id); p.LeadTimeText() != "1 semana" || window(p) != "11/01-11/01" {
+		t.Errorf("1 semana = %q, %s", p.LeadTimeText(), window(p))
+	}
+	// A single number: max = min counts as none.
+	if err := s.SetPOLeadTime(ctx, id, user, LeadTime{Min: 5, Max: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if p = po(id); p.Lead.Max != 0 || p.Lead.Weeks || p.LeadTimeText() != "5 días" || window(p) != "11/01-11/01" {
+		t.Errorf("5 = %q, %s", p.LeadTimeText(), window(p))
 	}
 	// A revision keeps it and counts from the original's confirmation.
 	revID, err := s.CreatePurchaseOrderRevision(ctx, id, user, "Dirección")
@@ -75,14 +92,14 @@ func TestPOLeadTime(t *testing.T) {
 		POConfirmation{Number: "OC-QA0001-040127-R1", Seq: 1, ConfirmedAt: "2027-01-08T18:00:00.000Z", Document: "{}", UserID: user}); err != nil {
 		t.Fatal(err)
 	}
-	if rev := po(revID); rev.LeadMinDays != 5 || window(rev) != "11/01-11/01" {
-		t.Errorf("revision = %d, %s", rev.LeadMinDays, window(rev))
+	if rev := po(revID); rev.Lead.Min != 5 || window(rev) != "11/01-11/01" {
+		t.Errorf("revision = %d, %s", rev.Lead.Min, window(rev))
 	}
 	// The replaced one no longer takes changes; clearing the revision's is noted.
-	if err := s.SetPOLeadTime(ctx, id, user, 3, 0); !errors.Is(err, ErrPONotAllowed) {
+	if err := s.SetPOLeadTime(ctx, id, user, LeadTime{Min: 3}); !errors.Is(err, ErrPONotAllowed) {
 		t.Errorf("on the replaced O.C. = %v", err)
 	}
-	if err := s.SetPOLeadTime(ctx, revID, user, 0, 0); err != nil {
+	if err := s.SetPOLeadTime(ctx, revID, user, LeadTime{}); err != nil {
 		t.Fatal(err)
 	}
 	if proj, _ = s.ProjectByFolio(ctx, "QA0001"); proj.LastBody != "Tiempo de entrega de la orden de compra OC-QA0001-040127-R1: se quitó, registrado por Rodolfo." {

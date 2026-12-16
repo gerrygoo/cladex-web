@@ -105,33 +105,79 @@ type PurchaseOrder struct {
 	CancelReason    string
 	CancelledByName string
 	CancelledAt     string
-	// LeadMinDays and LeadMaxDays are the supplier's tiempo de entrega in días hábiles
-	// (#100): 0 and 0 when nobody captured it, LeadMaxDays 0 for a single number.
-	LeadMinDays, LeadMaxDays int
+	// Lead is the supplier's tiempo de entrega (#100), zero when nobody captured it.
+	Lead LeadTime
 	// FirstConfirmedAt is when this O.C. number was first confirmed (its original, for
 	// a revision): the tiempo de entrega counts from that day. "" on a borrador.
 	FirstConfirmedAt string
 }
 
-// LeadTimeText is the tiempo de entrega in words, "" when there is none: "5 a 10 días
-// hábiles", "5 días hábiles", "1 día hábil".
-func (po PurchaseOrder) LeadTimeText() string {
-	switch {
-	case po.LeadMinDays == 0:
-		return ""
-	case po.LeadMaxDays > po.LeadMinDays:
-		return fmt.Sprintf("%d a %d días hábiles", po.LeadMinDays, po.LeadMaxDays)
-	case po.LeadMinDays == 1:
-		return "1 día hábil"
-	}
-	return fmt.Sprintf("%d días hábiles", po.LeadMinDays)
+// LeadTime is a supplier's tiempo de entrega (#100) as the supplier gave it: Min, and
+// Max for a range ("de 2 a 3 semanas"; 0 for a single number), in días or, with Weeks,
+// semanas. Both count días hábiles: a semana is 5. Min 0 means there is none.
+type LeadTime struct {
+	Min, Max int
+	Weeks    bool
 }
+
+// leadMaxDays and leadMaxWeeks bound what a tiempo de entrega may say.
+const (
+	leadMaxDays  = 365
+	leadMaxWeeks = 52
+)
+
+// Valid says whether lt can be saved: none, or a minimum of 1 to 365 días (52 semanas)
+// and a maximum, if any, not below it nor over that.
+func (lt LeadTime) Valid() bool {
+	limit := leadMaxDays
+	if lt.Weeks {
+		limit = leadMaxWeeks
+	}
+	if lt.Min == 0 {
+		return lt.Max == 0
+	}
+	return lt.Min >= 1 && lt.Min <= limit && lt.Max >= 0 && lt.Max <= limit && (lt.Max == 0 || lt.Max >= lt.Min)
+}
+
+// Workdays is lt's minimum and maximum in días hábiles (max = min for a single number).
+func (lt LeadTime) Workdays() (min, max int) {
+	min, max = lt.Min, lt.Max
+	if max < min {
+		max = min
+	}
+	if lt.Weeks {
+		return min * 5, max * 5
+	}
+	return min, max
+}
+
+// Text is lt in words, "" when there is none: "5 a 10 días", "1 día", "2 a 3 semanas",
+// "1 semana".
+func (lt LeadTime) Text() string {
+	if lt.Min == 0 {
+		return ""
+	}
+	one, many := "día", "días"
+	if lt.Weeks {
+		one, many = "semana", "semanas"
+	}
+	switch {
+	case lt.Max > lt.Min:
+		return fmt.Sprintf("%d a %d %s", lt.Min, lt.Max, many)
+	case lt.Min == 1:
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", lt.Min, many)
+}
+
+// LeadTimeText is the O.C.'s tiempo de entrega in words, "" when there is none.
+func (po PurchaseOrder) LeadTimeText() string { return po.Lead.Text() }
 
 // ExpectedDelivery is the window the supplier gave, counted in días hábiles of cal from
 // the day the O.C. was first confirmed (Mexico City): from its minimum to its maximum
 // (the same day without one). ok is false without a tiempo de entrega or a confirmation.
 func (po PurchaseOrder) ExpectedDelivery(cal Calendar) (from, to time.Time, ok bool) {
-	if po.LeadMinDays == 0 || po.FirstConfirmedAt == "" {
+	if po.Lead.Min == 0 || po.FirstConfirmedAt == "" {
 		return time.Time{}, time.Time{}, false
 	}
 	at, err := time.Parse(time.RFC3339Nano, po.FirstConfirmedAt)
@@ -139,11 +185,8 @@ func (po PurchaseOrder) ExpectedDelivery(cal Calendar) (from, to time.Time, ok b
 		return time.Time{}, time.Time{}, false
 	}
 	day := InMexicoCity(at)
-	from = cal.AddWorkdays(day, po.LeadMinDays)
-	to = from
-	if po.LeadMaxDays > po.LeadMinDays {
-		to = cal.AddWorkdays(day, po.LeadMaxDays)
-	}
+	min, max := po.Lead.Workdays()
+	from, to = cal.AddWorkdays(day, min), cal.AddWorkdays(day, max)
 	return from, to, true
 }
 
@@ -202,7 +245,7 @@ const poSelectCols = `
 	po.created_by, cu.name, po.created_at, COALESCE(fu.name, ''), COALESCE(po.confirmed_at, ''),
 	COALESCE(po.document, ''), COALESCE(po.pdf_sha256, ''),
 	COALESCE(po.cancel_reason, ''), COALESCE(xu.name, ''), COALESCE(po.cancelled_at, ''),
-	COALESCE(po.lead_min_days, 0), COALESCE(po.lead_max_days, 0),
+	COALESCE(po.lead_min_days, 0), COALESCE(po.lead_max_days, 0), po.lead_unit = 'semanas',
 	COALESCE((SELECT MIN(f.confirmed_at) FROM purchase_orders f
 		WHERE f.project_id = po.project_id AND f.seq = po.seq AND f.confirmed_at IS NOT NULL), '')`
 
@@ -225,7 +268,7 @@ func scanPO(row interface{ Scan(...any) error }) (*PurchaseOrder, error) {
 		&po.Subtotal, &po.IVA, &po.Total, &po.RevisionReason,
 		&po.CreatedBy, &po.CreatedByName, &po.CreatedAt, &po.ConfirmedByName, &po.ConfirmedAt,
 		&po.Document, &po.PDFSHA256, &po.CancelReason, &po.CancelledByName, &po.CancelledAt,
-		&po.LeadMinDays, &po.LeadMaxDays, &po.FirstConfirmedAt)
+		&po.Lead.Min, &po.Lead.Max, &po.Lead.Weeks, &po.FirstConfirmedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -717,19 +760,21 @@ func (s *Store) ConfirmPurchaseOrder(ctx context.Context, id int64, d PODraft, c
 	return nil
 }
 
-// ErrBadLeadTime: a tiempo de entrega whose minimum isn't 1 to 365 días hábiles, or
-// whose maximum is below the minimum or over 365.
-var ErrBadLeadTime = errors.New("store: tiempo de entrega: 1 to 365 días hábiles, maximum not below minimum")
+// ErrBadLeadTime: a tiempo de entrega that isn't LeadTime.Valid.
+var ErrBadLeadTime = errors.New("store: tiempo de entrega: 1 to 365 días or 52 semanas, maximum not below minimum")
 
-// SetPOLeadTime sets O.C. poID's tiempo de entrega (#100): min días hábiles, and max for
-// a range (0 for a single number); 0 and 0 take it off. Only a borrador or a confirmed
+// SetPOLeadTime sets O.C. poID's tiempo de entrega (#100); a zero LeadTime takes it off,
+// and a maximum equal to the minimum is a single number. Only a borrador or a confirmed
 // O.C. takes it (ErrPONotAllowed otherwise), and every change goes to the proyecto's
 // history with who made it.
-func (s *Store) SetPOLeadTime(ctx context.Context, poID, userID int64, min, max int) error {
-	if max == min {
-		max = 0
+func (s *Store) SetPOLeadTime(ctx context.Context, poID, userID int64, lt LeadTime) error {
+	if lt.Max == lt.Min {
+		lt.Max = 0
 	}
-	if min < 0 || min > 365 || max < 0 || max > 365 || (min == 0 && max != 0) || (max != 0 && max < min) {
+	if lt.Min == 0 && lt.Max == 0 {
+		lt.Weeks = false
+	}
+	if !lt.Valid() {
 		return ErrBadLeadTime
 	}
 	po, err := s.PurchaseOrderByID(ctx, poID)
@@ -739,14 +784,14 @@ func (s *Store) SetPOLeadTime(ctx context.Context, poID, userID int64, min, max 
 	if po == nil || (po.Status != POBorrador && po.Status != POConfirmada) {
 		return ErrPONotAllowed
 	}
-	if po.LeadMinDays == min && po.LeadMaxDays == max {
+	if po.Lead == lt {
 		return nil
 	}
 	var who string
 	if err := s.db.QueryRowContext(ctx, `SELECT name FROM users WHERE id = ?`, userID).Scan(&who); err != nil {
 		return fmt.Errorf("store: lead time of purchase order %d: %w", poID, err)
 	}
-	after := PurchaseOrder{LeadMinDays: min, LeadMaxDays: max}.LeadTimeText()
+	after := lt.Text()
 	if after == "" {
 		after = "se quitó"
 	}
@@ -759,12 +804,20 @@ func (s *Store) SetPOLeadTime(ctx context.Context, poID, userID int64, min, max 
 	}
 	note := fmt.Sprintf("Tiempo de entrega %s: %s, registrado por %s.", label, after, who)
 	return s.inTx(ctx, "lead time of purchase order", func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `UPDATE purchase_orders SET lead_min_days = NULLIF(?, 0), lead_max_days = NULLIF(?, 0)
-			WHERE id = ?`, min, max, poID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE purchase_orders SET lead_min_days = NULLIF(?, 0), lead_max_days = NULLIF(?, 0),
+			lead_unit = ? WHERE id = ?`, lt.Min, lt.Max, leadUnit(lt), poID); err != nil {
 			return err
 		}
 		return projectHistory(ctx, tx, po.ProjectID, userID, note)
 	})
+}
+
+// leadUnit is lt's lead_unit column.
+func leadUnit(lt LeadTime) string {
+	if lt.Weeks {
+		return "semanas"
+	}
+	return "dias"
 }
 
 // projectHistory adds note to the proyecto's history (a comment on its current quote).
@@ -815,10 +868,10 @@ func (s *Store) CreatePurchaseOrderRevision(ctx context.Context, id, userID int6
 		INSERT INTO purchase_orders (supplier_id, delivery_address, delivery_references, currency,
 			payment_form, credit_days, payment_other, cfdi_use, subtotal, iva, total,
 			project_id, quote_id, created_by, supersedes_id, seq, revision, revision_reason,
-			lead_min_days, lead_max_days)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0), NULLIF(?, 0))`,
+			lead_min_days, lead_max_days, lead_unit)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0), NULLIF(?, 0), ?)`,
 		append(d.args(), prev.ProjectID, prev.QuoteID, userID, id, prev.Seq, prev.Revision+1, reason,
-			prev.LeadMinDays, prev.LeadMaxDays)...)
+			prev.Lead.Min, prev.Lead.Max, leadUnit(prev.Lead))...)
 	if err != nil {
 		return 0, fmt.Errorf("store: revise purchase order %d: %w", id, err)
 	}

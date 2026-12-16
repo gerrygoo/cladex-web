@@ -121,10 +121,11 @@ type PurchaseOrderPage struct {
 	// Delivery is the O.C.'s delivery in force (#66), nil while it isn't delivered.
 	Delivery *store.Delivery
 	// ExpectedDelivery is the supplier's window in words (#100), "" without a tiempo de
-	// entrega or before the O.C. is confirmed. LeadMin, LeadMax and LeadError refill the
-	// admins' tiempo de entrega form after a refusal.
+	// entrega or before the O.C. is confirmed. LeadMin, LeadMax, LeadWeeks and LeadError
+	// refill the admins' tiempo de entrega form after a refusal.
 	ExpectedDelivery string
 	LeadMin, LeadMax string
+	LeadWeeks        bool
 	LeadError        string
 	// Payable is the O.C.'s cuenta por pagar (#94) with its payments, for admins; nil when
 	// it has none or the viewer isn't one. CladexRFC is checked against the factura's

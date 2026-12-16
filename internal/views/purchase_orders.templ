@@ -170,19 +170,19 @@ templ PurchaseOrderView(p PurchaseOrderPage, user *NavUser) {
 // the expected window; admins set it on a borrador or a confirmed O.C.
 templ poLeadTime(p PurchaseOrderPage) {
 	{{ editable := p.IsAdmin && (p.PO.Status == store.POBorrador || p.PO.Status == store.POConfirmada) }}
-	if editable || p.PO.LeadMinDays > 0 {
+	if editable || p.PO.Lead.Min > 0 {
 		<section id="tiempo-de-entrega" aria-labelledby="tiempo-de-entrega-titulo">
 			<h2 id="tiempo-de-entrega-titulo">Tiempo de entrega del proveedor</h2>
-			if p.PO.LeadMinDays > 0 {
+			if p.PO.Lead.Min > 0 {
 				<p>{ leadTimeLine(p) }</p>
 			} else {
 				<p>Sin capturar: no hay aviso de entrega atrasada.</p>
 			}
 			if editable {
 				<form method="post" action={ templ.URL(POPath(p.Project.Folio, p.PO.ID, "tiempo-de-entrega")) } class="stage-form">
-					<p class="hint">En días hábiles, desde que se confirma la orden. Si el proveedor da un rango («de 5 a 10 días hábiles») escribe los dos; si da un solo número, solo el mínimo. Vacío, no hay aviso de entrega atrasada. Cada cambio queda en el historial del proyecto.</p>
+					<p class="hint">En días o en semanas, desde que se confirma la orden. Si el proveedor da un rango («de 2 a 3 semanas») escribe los dos; si da un solo número («5 días»), solo el mínimo. Los días se cuentan sin sábados, domingos ni días inhábiles, y una semana son 5 de esos días. Vacío, no hay aviso de entrega atrasada. Cada cambio queda en el historial del proyecto.</p>
 					<label>
-						Mínimo (días hábiles)
+						Mínimo
 						<input type="text" name="entrega_min" value={ p.LeadMin } inputmode="numeric" size="4" maxlength="3" placeholder="p. ej. 5"
 							if p.LeadError != "" {
 								aria-invalid="true"
@@ -192,6 +192,13 @@ templ poLeadTime(p PurchaseOrderPage) {
 					<label>
 						Máximo (opcional)
 						<input type="text" name="entrega_max" value={ p.LeadMax } inputmode="numeric" size="4" maxlength="3" placeholder="p. ej. 10"/>
+					</label>
+					<label>
+						En
+						<select name="entrega_unidad">
+							<option value="dias" selected?={ !p.LeadWeeks }>días</option>
+							<option value="semanas" selected?={ p.LeadWeeks }>semanas</option>
+						</select>
 					</label>
 					if p.LeadError != "" {
 						<p class="error">{ p.LeadError }</p>
@@ -203,8 +210,8 @@ templ poLeadTime(p PurchaseOrderPage) {
 	}
 }
 
-// leadTimeLine is "5 a 10 días hábiles · Entrega esperada: del … al …", or on a
-// borrador "5 días hábiles desde que se confirme.".
+// leadTimeLine is "5 a 10 días · Entrega esperada: del … al …", or on a borrador
+// "2 semanas desde que se confirme.".
 func leadTimeLine(p PurchaseOrderPage) string {
 	switch {
 	case p.ExpectedDelivery != "":

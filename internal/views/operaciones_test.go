@@ -24,7 +24,7 @@ func opsFixture(dueOn, paidOn string) OpsInput {
 	sup := int64(7)
 	po := store.PurchaseOrder{ID: 21, Number: "OC-QCCA0061-021226", Status: store.POConfirmada, SupplierID: &sup,
 		SupplierName: "PROVEEDOR DE PRUEBA 2", Currency: "MXN", Subtotal: 100_000_00,
-		LeadMinDays: 5, LeadMaxDays: 10, FirstConfirmedAt: "2027-01-04T18:00:00.000Z"}
+		Lead: store.LeadTime{Min: 5, Max: 10}, FirstConfirmedAt: "2027-01-04T18:00:00.000Z"}
 	pa := store.Payable{ID: 3, PurchaseOrderID: 21, PONumber: po.Number, POStatus: store.POConfirmada, POCurrency: "MXN",
 		POTotal: 116_000_00, SupplierName: po.SupplierName, SupplierRFC: "PPR010101AB1", DueOnSet: dueOn,
 		Paid: 104_116_96, Invoice: &store.SupplierInvoice{Moneda: "MXN", MetodoPago: "PPD", Subtotal: 100_000_00, Total: 116_000_00,
@@ -69,7 +69,7 @@ func TestBuildOpsRow(t *testing.T) {
 	texts := []string{
 		"Pagar a PROVEEDOR DE PRUEBA 2 $11,883.04 MXN · OC-QCCA0061-021226 · vencido hace 3 días",
 		"Complemento de PROVEEDOR DE PRUEBA 2 · pago de $104,116.96 del 14/12/2026 · límite 05/01/2027",
-		"Entrega atrasada · OC-QCCA0061-021226 · tiempo de entrega 5 a 10 días hábiles · máximo 18/01/2027 · 3 días hábiles de atraso",
+		"Entrega atrasada · OC-QCCA0061-021226 · tiempo de entrega 5 a 10 días · máximo 18/01/2027 · 3 días hábiles de atraso",
 		"Cobrar $221,445.18 MXN · vence el 13/02/2027",
 	}
 	for i, l := range r.Lines {
@@ -123,7 +123,7 @@ func TestBuildOpsRow(t *testing.T) {
 		}
 	}
 	in = opsFixture("2027-03-01", "2027-01-11")
-	in.Orders[0].LeadMaxDays, in.Today = 0, day("2027-01-12")
+	in.Orders[0].Lead.Max, in.Today = 0, day("2027-01-12")
 	if got := kinds(BuildOpsRow(in)); !strings.Contains(got, "entrega_atrasada:alta") {
 		t.Errorf("5 días hábiles, on 12/01: %s", got)
 	}

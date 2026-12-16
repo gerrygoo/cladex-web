@@ -619,10 +619,11 @@ func TestPurchaseOrderLeadTime(t *testing.T) {
 	}
 	path := "/proyectos/" + folio + "/ordenes-de-compra/" + strconv.FormatInt(id, 10)
 	pv := map[string]string{"folio": folio, "id": strconv.FormatInt(id, 10)}
-	post := func(user int64, min, max string) *httptest.ResponseRecorder {
+	postIn := func(user int64, min, max, unit string) *httptest.ResponseRecorder {
 		return doForm(t, a, user, adminOnly(a, h.TiempoEntrega), "POST", path+"/tiempo-de-entrega", pv,
-			url.Values{"entrega_min": {min}, "entrega_max": {max}}, false)
+			url.Values{"entrega_min": {min}, "entrega_max": {max}, "entrega_unidad": {unit}}, false)
 	}
+	post := func(user int64, min, max string) *httptest.ResponseRecorder { return postIn(user, min, max, "dias") }
 	page := func() string { return doForm(t, a, beto, h.Page, "GET", path, pv, nil, false).Body.String() }
 
 	if rec := post(ana, "5", ""); rec.Code != http.StatusForbidden {
@@ -630,7 +631,8 @@ func TestPurchaseOrderLeadTime(t *testing.T) {
 	}
 	assertContains(t, page(), "Tiempo de entrega del proveedor", "Sin capturar", "Guardar tiempo de entrega")
 	for _, c := range []struct{ min, max, want string }{
-		{"cinco", "", "número entero de 1 a 365"},
+		{"cinco", "", "de 1 a 365 días o de 1 a 52 semanas"},
+		{"400", "", "de 1 a 365 días"},
 		{"", "10", "Escribe el mínimo"},
 		{"10", "5", "no puede ser menor"},
 	} {
@@ -642,20 +644,37 @@ func TestPurchaseOrderLeadTime(t *testing.T) {
 	if rec := post(beto, "5", "10"); rec.Code != http.StatusSeeOther {
 		t.Fatalf("save = %d: %s", rec.Code, rec.Body.String())
 	}
-	assertContains(t, page(), "5 a 10 días hábiles desde que se confirme.")
+	assertContains(t, page(), "5 a 10 días desde que se confirme.")
+	if rec := postIn(beto, "60", "", "semanas"); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "de 1 a 52 semanas") {
+		t.Errorf("60 semanas = %d", rec.Code)
+	}
+	if rec := postIn(beto, "2", "3", "semanas"); rec.Code != http.StatusSeeOther {
+		t.Fatal(rec.Code)
+	}
+	assertContains(t, page(), "2 a 3 semanas desde que se confirme.", `<option value="semanas" selected>`)
+	if rec := post(beto, "5", "10"); rec.Code != http.StatusSeeOther {
+		t.Fatal(rec.Code)
+	}
 
 	// Confirmed Monday 4/01/2027: from 11/01 to 18/01.
 	if err := a.store.ConfirmPurchaseOrder(ctx, id, store.PODraft{Lines: []store.PurchaseOrderLine{l}},
 		store.POConfirmation{Number: "OC-" + folio + "-040127", Seq: 1, ConfirmedAt: "2027-01-04T18:00:00.000Z", Document: "{}", UserID: beto}); err != nil {
 		t.Fatal(err)
 	}
-	assertContains(t, page(), "5 a 10 días hábiles · Entrega esperada: del 11/01/2027 al 18/01/2027")
+	assertContains(t, page(), "5 a 10 días · Entrega esperada: del 11/01/2027 al 18/01/2027")
 	if rec := post(beto, "5", ""); rec.Code != http.StatusSeeOther {
 		t.Fatal(rec.Code)
 	}
-	assertContains(t, page(), "5 días hábiles · Entrega esperada: 11/01/2027")
+	assertContains(t, page(), "5 días · Entrega esperada: 11/01/2027")
+	if rec := postIn(beto, "2", "3", "semanas"); rec.Code != http.StatusSeeOther {
+		t.Fatal(rec.Code)
+	}
+	assertContains(t, page(), "2 a 3 semanas · Entrega esperada: del 18/01/2027 al 25/01/2027")
+	if rec := post(beto, "5", ""); rec.Code != http.StatusSeeOther {
+		t.Fatal(rec.Code)
+	}
 	project, _ = a.store.ProjectByFolio(ctx, folio)
-	if !strings.HasPrefix(project.LastBody, "Tiempo de entrega de la orden de compra OC-"+folio+"-040127: 5 días hábiles, registrado por Beto.") {
+	if !strings.HasPrefix(project.LastBody, "Tiempo de entrega de la orden de compra OC-"+folio+"-040127: 5 días, registrado por Beto.") {
 		t.Errorf("history = %q", project.LastBody)
 	}
 }

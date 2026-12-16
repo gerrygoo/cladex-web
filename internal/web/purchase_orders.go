@@ -341,12 +341,13 @@ func (h *PurchaseOrders) page(ctx context.Context, project *store.Project, po *s
 	if page.ExpectedDelivery, err = h.expectedDelivery(ctx, *po); err != nil {
 		return page, err
 	}
-	if po.LeadMinDays > 0 {
-		page.LeadMin = strconv.Itoa(po.LeadMinDays)
+	if po.Lead.Min > 0 {
+		page.LeadMin = strconv.Itoa(po.Lead.Min)
 	}
-	if po.LeadMaxDays > 0 {
-		page.LeadMax = strconv.Itoa(po.LeadMaxDays)
+	if po.Lead.Max > 0 {
+		page.LeadMax = strconv.Itoa(po.Lead.Max)
 	}
+	page.LeadWeeks = po.Lead.Weeks
 	if page.IsAdmin && po.Status != store.POBorrador {
 		if page.Payable, err = h.store.PayableOfPO(ctx, po.ID); err != nil {
 			return page, err
@@ -371,7 +372,7 @@ func (h *PurchaseOrders) page(ctx context.Context, project *store.Project, po *s
 // expectedDelivery is "Entrega esperada: del 11/01/2027 al 18/01/2027" (or one day) for
 // a confirmed O.C. with a tiempo de entrega, counted on the días inhábiles calendar.
 func (h *PurchaseOrders) expectedDelivery(ctx context.Context, po store.PurchaseOrder) (string, error) {
-	if po.LeadMinDays == 0 || po.FirstConfirmedAt == "" {
+	if po.Lead.Min == 0 || po.FirstConfirmedAt == "" {
 		return "", nil
 	}
 	at, err := time.Parse(time.RFC3339Nano, po.FirstConfirmedAt)
@@ -379,7 +380,7 @@ func (h *PurchaseOrders) expectedDelivery(ctx context.Context, po store.Purchase
 		return "", nil
 	}
 	year := store.InMexicoCity(at).Year()
-	cal, err := h.store.LoadCalendar(ctx, year, year+2) // up to 365 días hábiles
+	cal, err := h.store.LoadCalendar(ctx, year, year+2) // up to 365 días hábiles (52 semanas is 260)
 	if err != nil {
 		return "", err
 	}
@@ -394,8 +395,8 @@ func (h *PurchaseOrders) expectedDelivery(ctx context.Context, po store.Purchase
 }
 
 // TiempoEntrega handles POST .../{id}/tiempo-de-entrega (admin, #100): the supplier's
-// tiempo de entrega in días hábiles, "entrega_min" and an optional "entrega_max"; both
-// empty take it off.
+// tiempo de entrega, "entrega_min" and an optional "entrega_max", in "entrega_unidad"
+// "dias" or "semanas"; both numbers empty take it off.
 func (h *PurchaseOrders) TiempoEntrega(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	project, po := h.loadPO(w, r)
@@ -404,26 +405,31 @@ func (h *PurchaseOrders) TiempoEntrega(w http.ResponseWriter, r *http.Request) {
 	}
 	user, _ := UserFromContext(ctx)
 	minText, maxText := strings.TrimSpace(r.FormValue("entrega_min")), strings.TrimSpace(r.FormValue("entrega_max"))
+	weeks := r.FormValue("entrega_unidad") == "semanas"
 	atoi := func(s string) (int, bool) {
 		if s == "" {
 			return 0, true
 		}
 		n, err := strconv.Atoi(s)
-		return n, err == nil && n >= 1 && n <= 365
+		return n, err == nil && n >= 1
 	}
-	minDays, okMin := atoi(minText)
-	maxDays, okMax := atoi(maxText)
+	lt := store.LeadTime{Weeks: weeks}
+	var okMin, okMax bool
+	lt.Min, okMin = atoi(minText)
+	lt.Max, okMax = atoi(maxText)
 	var msg string
 	switch {
 	case !okMin || !okMax:
-		msg = "Escribe los días hábiles como un número entero de 1 a 365."
-	case minDays == 0 && maxDays != 0:
+		msg = "Escribe un número entero: de 1 a 365 días o de 1 a 52 semanas."
+	case lt.Min == 0 && lt.Max != 0:
 		msg = "Escribe el mínimo; el máximo es opcional."
-	case maxDays != 0 && maxDays < minDays:
+	case lt.Max != 0 && lt.Max < lt.Min:
 		msg = "El máximo no puede ser menor que el mínimo."
+	case !lt.Valid():
+		msg = "Escribe un número entero: de 1 a 365 días o de 1 a 52 semanas."
 	}
 	if msg == "" {
-		err := h.store.SetPOLeadTime(ctx, po.ID, user.ID, minDays, maxDays)
+		err := h.store.SetPOLeadTime(ctx, po.ID, user.ID, lt)
 		switch {
 		case errors.Is(err, store.ErrPONotAllowed):
 			msg = "Esta orden de compra ya no se puede cambiar."
@@ -442,7 +448,7 @@ func (h *PurchaseOrders) TiempoEntrega(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, err)
 		return
 	}
-	page.LeadMin, page.LeadMax, page.LeadError = minText, maxText, msg
+	page.LeadMin, page.LeadMax, page.LeadWeeks, page.LeadError = minText, maxText, weeks, msg
 	h.render(w, r, http.StatusUnprocessableEntity, page)
 }
 
