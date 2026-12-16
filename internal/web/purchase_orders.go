@@ -218,6 +218,8 @@ func (h *PurchaseOrders) Page(w http.ResponseWriter, r *http.Request) {
 		page.SuccessMsg = "Revisión creada. Corrige lo que haga falta y confírmala."
 	case q.Get("cancelada") == "1":
 		page.SuccessMsg = "Orden de compra cancelada."
+	case q.Get("entrega") == "1":
+		page.SuccessMsg = "Tiempo de entrega guardado."
 	default:
 		page.SuccessMsg = map[string]string{
 			"condiciones": "Condición de pago guardada.", "factura": "Factura del proveedor registrada.",
@@ -336,6 +338,15 @@ func (h *PurchaseOrders) page(ctx context.Context, project *store.Project, po *s
 	}
 	t := store.POTotals(current)
 	page.Subtotal, page.IVA, page.Total = t.Subtotal.String(), t.IVA.String(), t.Total.String()
+	if page.ExpectedDelivery, err = h.expectedDelivery(ctx, *po); err != nil {
+		return page, err
+	}
+	if po.LeadMinDays > 0 {
+		page.LeadMin = strconv.Itoa(po.LeadMinDays)
+	}
+	if po.LeadMaxDays > 0 {
+		page.LeadMax = strconv.Itoa(po.LeadMaxDays)
+	}
 	if page.IsAdmin && po.Status != store.POBorrador {
 		if page.Payable, err = h.store.PayableOfPO(ctx, po.ID); err != nil {
 			return page, err
@@ -355,6 +366,84 @@ func (h *PurchaseOrders) page(ctx context.Context, project *store.Project, po *s
 		}
 	}
 	return page, nil
+}
+
+// expectedDelivery is "Entrega esperada: del 11/01/2027 al 18/01/2027" (or one day) for
+// a confirmed O.C. with a tiempo de entrega, counted on the días inhábiles calendar.
+func (h *PurchaseOrders) expectedDelivery(ctx context.Context, po store.PurchaseOrder) (string, error) {
+	if po.LeadMinDays == 0 || po.FirstConfirmedAt == "" {
+		return "", nil
+	}
+	at, err := time.Parse(time.RFC3339Nano, po.FirstConfirmedAt)
+	if err != nil {
+		return "", nil
+	}
+	year := store.InMexicoCity(at).Year()
+	cal, err := h.store.LoadCalendar(ctx, year, year+2) // up to 365 días hábiles
+	if err != nil {
+		return "", err
+	}
+	from, to, ok := po.ExpectedDelivery(cal)
+	if !ok {
+		return "", nil
+	}
+	if from.Equal(to) {
+		return "Entrega esperada: " + from.Format("02/01/2006"), nil
+	}
+	return "Entrega esperada: del " + from.Format("02/01/2006") + " al " + to.Format("02/01/2006"), nil
+}
+
+// TiempoEntrega handles POST .../{id}/tiempo-de-entrega (admin, #100): the supplier's
+// tiempo de entrega in días hábiles, "entrega_min" and an optional "entrega_max"; both
+// empty take it off.
+func (h *PurchaseOrders) TiempoEntrega(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	project, po := h.loadPO(w, r)
+	if po == nil {
+		return
+	}
+	user, _ := UserFromContext(ctx)
+	minText, maxText := strings.TrimSpace(r.FormValue("entrega_min")), strings.TrimSpace(r.FormValue("entrega_max"))
+	atoi := func(s string) (int, bool) {
+		if s == "" {
+			return 0, true
+		}
+		n, err := strconv.Atoi(s)
+		return n, err == nil && n >= 1 && n <= 365
+	}
+	minDays, okMin := atoi(minText)
+	maxDays, okMax := atoi(maxText)
+	var msg string
+	switch {
+	case !okMin || !okMax:
+		msg = "Escribe los días hábiles como un número entero de 1 a 365."
+	case minDays == 0 && maxDays != 0:
+		msg = "Escribe el mínimo; el máximo es opcional."
+	case maxDays != 0 && maxDays < minDays:
+		msg = "El máximo no puede ser menor que el mínimo."
+	}
+	if msg == "" {
+		err := h.store.SetPOLeadTime(ctx, po.ID, user.ID, minDays, maxDays)
+		switch {
+		case errors.Is(err, store.ErrPONotAllowed):
+			msg = "Esta orden de compra ya no se puede cambiar."
+		case errors.Is(err, store.ErrBadLeadTime):
+			msg = "Revisa el tiempo de entrega."
+		case err != nil:
+			serverError(w, r, err)
+			return
+		default:
+			http.Redirect(w, r, views.POPath(project.Folio, po.ID, "")+"?entrega=1#tiempo-de-entrega", http.StatusSeeOther)
+			return
+		}
+	}
+	page, err := h.page(ctx, project, po, nil)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	page.LeadMin, page.LeadMax, page.LeadError = minText, maxText, msg
+	h.render(w, r, http.StatusUnprocessableEntity, page)
 }
 
 func poLineView(l store.PurchaseOrderLine, kg bool) views.POLineView {

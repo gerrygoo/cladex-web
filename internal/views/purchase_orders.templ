@@ -154,6 +154,7 @@ templ PurchaseOrderView(p PurchaseOrderPage, user *NavUser) {
 				{ " · " + p.PO.CreatedByName }
 			</dd>
 		</dl>
+		@poLeadTime(p)
 		if p.Payable != nil {
 			@poPayable(p)
 		}
@@ -163,6 +164,55 @@ templ PurchaseOrderView(p PurchaseOrderPage, user *NavUser) {
 			@poSummary(p)
 		}
 	}
+}
+
+// poLeadTime is the supplier's tiempo de entrega (#100): what it is and, once confirmed,
+// the expected window; admins set it on a borrador or a confirmed O.C.
+templ poLeadTime(p PurchaseOrderPage) {
+	{{ editable := p.IsAdmin && (p.PO.Status == store.POBorrador || p.PO.Status == store.POConfirmada) }}
+	if editable || p.PO.LeadMinDays > 0 {
+		<section id="tiempo-de-entrega" aria-labelledby="tiempo-de-entrega-titulo">
+			<h2 id="tiempo-de-entrega-titulo">Tiempo de entrega del proveedor</h2>
+			if p.PO.LeadMinDays > 0 {
+				<p>{ leadTimeLine(p) }</p>
+			} else {
+				<p>Sin capturar: no hay aviso de entrega atrasada.</p>
+			}
+			if editable {
+				<form method="post" action={ templ.URL(POPath(p.Project.Folio, p.PO.ID, "tiempo-de-entrega")) } class="stage-form">
+					<p class="hint">En días hábiles, desde que se confirma la orden. Si el proveedor da un rango («de 5 a 10 días hábiles») escribe los dos; si da un solo número, solo el mínimo. Vacío, no hay aviso de entrega atrasada. Cada cambio queda en el historial del proyecto.</p>
+					<label>
+						Mínimo (días hábiles)
+						<input type="text" name="entrega_min" value={ p.LeadMin } inputmode="numeric" size="4" maxlength="3" placeholder="p. ej. 5"
+							if p.LeadError != "" {
+								aria-invalid="true"
+							}
+						/>
+					</label>
+					<label>
+						Máximo (opcional)
+						<input type="text" name="entrega_max" value={ p.LeadMax } inputmode="numeric" size="4" maxlength="3" placeholder="p. ej. 10"/>
+					</label>
+					if p.LeadError != "" {
+						<p class="error">{ p.LeadError }</p>
+					}
+					<button type="submit">Guardar tiempo de entrega</button>
+				</form>
+			}
+		</section>
+	}
+}
+
+// leadTimeLine is "5 a 10 días hábiles · Entrega esperada: del … al …", or on a
+// borrador "5 días hábiles desde que se confirme.".
+func leadTimeLine(p PurchaseOrderPage) string {
+	switch {
+	case p.ExpectedDelivery != "":
+		return p.PO.LeadTimeText() + " · " + p.ExpectedDelivery
+	case p.PO.Status == store.POBorrador:
+		return p.PO.LeadTimeText() + " desde que se confirme."
+	}
+	return p.PO.LeadTimeText()
 }
 
 // poSummary is what an O.C. says, read-only: a confirmed or replaced one, or a borrador

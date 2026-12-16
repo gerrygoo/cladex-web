@@ -204,6 +204,7 @@ func NewMux(build Build, staticFS fs.FS, guide *guia.Guide, db *store.Store, coo
 	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/revision", admin(purchaseOrders.Revision))
 	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/proveedor-nuevo", admin(purchaseOrders.ProveedorNuevo))
 	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/cancelar", admin(purchaseOrders.Cancelar))
+	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/tiempo-de-entrega", admin(purchaseOrders.TiempoEntrega))
 	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/entregar", authed(purchaseOrders.Entregar))
 	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/comprobante-entrega", authed(purchaseOrders.ComprobanteEntrega))
 	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/deshacer-entrega", admin(purchaseOrders.DeshacerEntrega))

@@ -105,6 +105,46 @@ type PurchaseOrder struct {
 	CancelReason    string
 	CancelledByName string
 	CancelledAt     string
+	// LeadMinDays and LeadMaxDays are the supplier's tiempo de entrega in días hábiles
+	// (#100): 0 and 0 when nobody captured it, LeadMaxDays 0 for a single number.
+	LeadMinDays, LeadMaxDays int
+	// FirstConfirmedAt is when this O.C. number was first confirmed (its original, for
+	// a revision): the tiempo de entrega counts from that day. "" on a borrador.
+	FirstConfirmedAt string
+}
+
+// LeadTimeText is the tiempo de entrega in words, "" when there is none: "5 a 10 días
+// hábiles", "5 días hábiles", "1 día hábil".
+func (po PurchaseOrder) LeadTimeText() string {
+	switch {
+	case po.LeadMinDays == 0:
+		return ""
+	case po.LeadMaxDays > po.LeadMinDays:
+		return fmt.Sprintf("%d a %d días hábiles", po.LeadMinDays, po.LeadMaxDays)
+	case po.LeadMinDays == 1:
+		return "1 día hábil"
+	}
+	return fmt.Sprintf("%d días hábiles", po.LeadMinDays)
+}
+
+// ExpectedDelivery is the window the supplier gave, counted in días hábiles of cal from
+// the day the O.C. was first confirmed (Mexico City): from its minimum to its maximum
+// (the same day without one). ok is false without a tiempo de entrega or a confirmation.
+func (po PurchaseOrder) ExpectedDelivery(cal Calendar) (from, to time.Time, ok bool) {
+	if po.LeadMinDays == 0 || po.FirstConfirmedAt == "" {
+		return time.Time{}, time.Time{}, false
+	}
+	at, err := time.Parse(time.RFC3339Nano, po.FirstConfirmedAt)
+	if err != nil {
+		return time.Time{}, time.Time{}, false
+	}
+	day := InMexicoCity(at)
+	from = cal.AddWorkdays(day, po.LeadMinDays)
+	to = from
+	if po.LeadMaxDays > po.LeadMinDays {
+		to = cal.AddWorkdays(day, po.LeadMaxDays)
+	}
+	return from, to, true
 }
 
 // Label is how the O.C. is named on screen: its number, or "Borrador" plus what it
@@ -161,7 +201,10 @@ const poSelectCols = `
 	po.subtotal, po.iva, po.total, COALESCE(po.revision_reason, ''),
 	po.created_by, cu.name, po.created_at, COALESCE(fu.name, ''), COALESCE(po.confirmed_at, ''),
 	COALESCE(po.document, ''), COALESCE(po.pdf_sha256, ''),
-	COALESCE(po.cancel_reason, ''), COALESCE(xu.name, ''), COALESCE(po.cancelled_at, '')`
+	COALESCE(po.cancel_reason, ''), COALESCE(xu.name, ''), COALESCE(po.cancelled_at, ''),
+	COALESCE(po.lead_min_days, 0), COALESCE(po.lead_max_days, 0),
+	COALESCE((SELECT MIN(f.confirmed_at) FROM purchase_orders f
+		WHERE f.project_id = po.project_id AND f.seq = po.seq AND f.confirmed_at IS NOT NULL), '')`
 
 const poFrom = `
 	FROM purchase_orders po
@@ -181,7 +224,8 @@ func scanPO(row interface{ Scan(...any) error }) (*PurchaseOrder, error) {
 		&po.Currency, &po.PaymentForm, &credit, &po.PaymentOther, &po.CFDIUse,
 		&po.Subtotal, &po.IVA, &po.Total, &po.RevisionReason,
 		&po.CreatedBy, &po.CreatedByName, &po.CreatedAt, &po.ConfirmedByName, &po.ConfirmedAt,
-		&po.Document, &po.PDFSHA256, &po.CancelReason, &po.CancelledByName, &po.CancelledAt)
+		&po.Document, &po.PDFSHA256, &po.CancelReason, &po.CancelledByName, &po.CancelledAt,
+		&po.LeadMinDays, &po.LeadMaxDays, &po.FirstConfirmedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -673,6 +717,56 @@ func (s *Store) ConfirmPurchaseOrder(ctx context.Context, id int64, d PODraft, c
 	return nil
 }
 
+// ErrBadLeadTime: a tiempo de entrega whose minimum isn't 1 to 365 días hábiles, or
+// whose maximum is below the minimum or over 365.
+var ErrBadLeadTime = errors.New("store: tiempo de entrega: 1 to 365 días hábiles, maximum not below minimum")
+
+// SetPOLeadTime sets O.C. poID's tiempo de entrega (#100): min días hábiles, and max for
+// a range (0 for a single number); 0 and 0 take it off. Only a borrador or a confirmed
+// O.C. takes it (ErrPONotAllowed otherwise), and every change goes to the proyecto's
+// history with who made it.
+func (s *Store) SetPOLeadTime(ctx context.Context, poID, userID int64, min, max int) error {
+	if max == min {
+		max = 0
+	}
+	if min < 0 || min > 365 || max < 0 || max > 365 || (min == 0 && max != 0) || (max != 0 && max < min) {
+		return ErrBadLeadTime
+	}
+	po, err := s.PurchaseOrderByID(ctx, poID)
+	if err != nil {
+		return err
+	}
+	if po == nil || (po.Status != POBorrador && po.Status != POConfirmada) {
+		return ErrPONotAllowed
+	}
+	if po.LeadMinDays == min && po.LeadMaxDays == max {
+		return nil
+	}
+	var who string
+	if err := s.db.QueryRowContext(ctx, `SELECT name FROM users WHERE id = ?`, userID).Scan(&who); err != nil {
+		return fmt.Errorf("store: lead time of purchase order %d: %w", poID, err)
+	}
+	after := PurchaseOrder{LeadMinDays: min, LeadMaxDays: max}.LeadTimeText()
+	if after == "" {
+		after = "se quitó"
+	}
+	label := "de la orden de compra " + po.Number
+	if po.Status == POBorrador {
+		label = "del borrador de orden de compra"
+		if po.SupersedesNumber != "" {
+			label = "de la revisión en borrador de " + po.SupersedesNumber
+		}
+	}
+	note := fmt.Sprintf("Tiempo de entrega %s: %s, registrado por %s.", label, after, who)
+	return s.inTx(ctx, "lead time of purchase order", func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE purchase_orders SET lead_min_days = NULLIF(?, 0), lead_max_days = NULLIF(?, 0)
+			WHERE id = ?`, min, max, poID); err != nil {
+			return err
+		}
+		return projectHistory(ctx, tx, po.ProjectID, userID, note)
+	})
+}
+
 // projectHistory adds note to the proyecto's history (a comment on its current quote).
 func projectHistory(ctx context.Context, tx *sql.Tx, projectID, userID int64, note string) error {
 	if strings.TrimSpace(note) == "" {
@@ -720,9 +814,11 @@ func (s *Store) CreatePurchaseOrderRevision(ctx context.Context, id, userID int6
 	res, err := tx.ExecContext(ctx, `
 		INSERT INTO purchase_orders (supplier_id, delivery_address, delivery_references, currency,
 			payment_form, credit_days, payment_other, cfdi_use, subtotal, iva, total,
-			project_id, quote_id, created_by, supersedes_id, seq, revision, revision_reason)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		append(d.args(), prev.ProjectID, prev.QuoteID, userID, id, prev.Seq, prev.Revision+1, reason)...)
+			project_id, quote_id, created_by, supersedes_id, seq, revision, revision_reason,
+			lead_min_days, lead_max_days)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0), NULLIF(?, 0))`,
+		append(d.args(), prev.ProjectID, prev.QuoteID, userID, id, prev.Seq, prev.Revision+1, reason,
+			prev.LeadMinDays, prev.LeadMaxDays)...)
 	if err != nil {
 		return 0, fmt.Errorf("store: revise purchase order %d: %w", id, err)
 	}

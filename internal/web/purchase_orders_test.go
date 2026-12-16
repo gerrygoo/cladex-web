@@ -596,3 +596,66 @@ func TestAjustesPOBilling(t *testing.T) {
 		}
 	}
 }
+
+// The supplier's tiempo de entrega on an O.C. (#100): admins set it, it is checked, and
+// a confirmed O.C. shows its expected window in días hábiles from the confirmation.
+func TestPurchaseOrderLeadTime(t *testing.T) {
+	a := newTestAuth(t)
+	q := newTestQuotes(t, a)
+	h := NewPurchaseOrders(a.store)
+	ctx := context.Background()
+	ana := createTestUser(t, a, "ana", "vendedor", "hunter2")
+	beto := createNamedUser(t, a, "beto", "Beto", "admin")
+	customerID, _, _ := seedQuoteBuilderFixtures(t, a)
+	folio := qa0037(t, a, q, ana, customerID)
+	receiveClientOC(t, a, folio, ana)
+	project, _ := a.store.ProjectByFolio(ctx, folio)
+	quote, _ := a.store.QuoteByID(ctx, project.CurrentQuoteID)
+	lines, _ := a.store.ListQuoteLines(ctx, quote.ID)
+	l, _ := store.LineFromQuote(lines[0], false)
+	id, err := a.store.CreatePurchaseOrder(ctx, project.ID, quote.ID, beto, false, store.PODraft{Lines: []store.PurchaseOrderLine{l}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/proyectos/" + folio + "/ordenes-de-compra/" + strconv.FormatInt(id, 10)
+	pv := map[string]string{"folio": folio, "id": strconv.FormatInt(id, 10)}
+	post := func(user int64, min, max string) *httptest.ResponseRecorder {
+		return doForm(t, a, user, adminOnly(a, h.TiempoEntrega), "POST", path+"/tiempo-de-entrega", pv,
+			url.Values{"entrega_min": {min}, "entrega_max": {max}}, false)
+	}
+	page := func() string { return doForm(t, a, beto, h.Page, "GET", path, pv, nil, false).Body.String() }
+
+	if rec := post(ana, "5", ""); rec.Code != http.StatusForbidden {
+		t.Errorf("vendedor = %d", rec.Code)
+	}
+	assertContains(t, page(), "Tiempo de entrega del proveedor", "Sin capturar", "Guardar tiempo de entrega")
+	for _, c := range []struct{ min, max, want string }{
+		{"cinco", "", "número entero de 1 a 365"},
+		{"", "10", "Escribe el mínimo"},
+		{"10", "5", "no puede ser menor"},
+	} {
+		if rec := post(beto, c.min, c.max); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), c.want) {
+			t.Errorf("%s-%s = %d", c.min, c.max, rec.Code)
+		}
+	}
+	// On the borrador: no window yet.
+	if rec := post(beto, "5", "10"); rec.Code != http.StatusSeeOther {
+		t.Fatalf("save = %d: %s", rec.Code, rec.Body.String())
+	}
+	assertContains(t, page(), "5 a 10 días hábiles desde que se confirme.")
+
+	// Confirmed Monday 4/01/2027: from 11/01 to 18/01.
+	if err := a.store.ConfirmPurchaseOrder(ctx, id, store.PODraft{Lines: []store.PurchaseOrderLine{l}},
+		store.POConfirmation{Number: "OC-" + folio + "-040127", Seq: 1, ConfirmedAt: "2027-01-04T18:00:00.000Z", Document: "{}", UserID: beto}); err != nil {
+		t.Fatal(err)
+	}
+	assertContains(t, page(), "5 a 10 días hábiles · Entrega esperada: del 11/01/2027 al 18/01/2027")
+	if rec := post(beto, "5", ""); rec.Code != http.StatusSeeOther {
+		t.Fatal(rec.Code)
+	}
+	assertContains(t, page(), "5 días hábiles · Entrega esperada: 11/01/2027")
+	project, _ = a.store.ProjectByFolio(ctx, folio)
+	if !strings.HasPrefix(project.LastBody, "Tiempo de entrega de la orden de compra OC-"+folio+"-040127: 5 días hábiles, registrado por Beto.") {
+		t.Errorf("history = %q", project.LastBody)
+	}
+}

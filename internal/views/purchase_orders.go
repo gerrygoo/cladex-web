@@ -120,14 +120,20 @@ type PurchaseOrderPage struct {
 	Download string
 	// Delivery is the O.C.'s delivery in force (#66), nil while it isn't delivered.
 	Delivery *store.Delivery
+	// ExpectedDelivery is the supplier's window in words (#100), "" without a tiempo de
+	// entrega or before the O.C. is confirmed. LeadMin, LeadMax and LeadError refill the
+	// admins' tiempo de entrega form after a refusal.
+	ExpectedDelivery string
+	LeadMin, LeadMax string
+	LeadError        string
 	// Payable is the O.C.'s cuenta por pagar (#94) with its payments, for admins; nil when
 	// it has none or the viewer isn't one. CladexRFC is checked against the factura's
 	// receptor; Today is the day its state is for.
 	Payable             *store.Payable
 	SupplierPayments    []store.SupplierPayment
 	SupplierComplements []store.SupplierComplement
-	CladexRFC        string
-	Today            string
+	CladexRFC           string
+	Today               string
 }
 
 // POStatusLabel is how a status reads.
