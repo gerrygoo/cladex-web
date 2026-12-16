@@ -280,7 +280,7 @@ Haz clic en **Guardar**. El cambio queda en el historial del proyecto.
 3. Haz clic en **Subir factura**.
 
 Del XML se toman el folio fiscal, la fecha, el emisor, el subtotal, el IVA, las
-retenciones, el total, la moneda y si es PUE o PPD. No se captura nada a mano. Una factura
+retenciones (la de ISR y la de IVA por separado), el total, la moneda y si es PUE o PPD. No se captura nada a mano. Una factura
 ya registrada no se puede subir otra vez.
 
 Al subirla, la app la revisa ante el SAT (a través de Facturoporti):

@@ -101,6 +101,10 @@ func (s *Store) RecordManualFactura(ctx context.Context, projectID, userID int64
 			return 0, manualErr("No se pudo leer el IVA del XML.")
 		}
 	}
+	retISR, retIVA, err := xmlRetenciones(x)
+	if err != nil {
+		return 0, manualErr("No se pudieron leer las retenciones del XML.")
+	}
 	if x.MetodoPago == "PUE" {
 		if _, err := time.Parse("2006-01-02", m.PaidOn); err != nil {
 			return 0, manualErr("Con PUE la factura se emite ya cobrada: confirma que ya se cobró y escribe la fecha del pago.")
@@ -157,10 +161,11 @@ func (s *Store) RecordManualFactura(ctx context.Context, projectID, userID int64
 		ref := xmlFolio(x)
 		res, err := tx.ExecContext(ctx, `
 			INSERT INTO comprobantes (tipo, project_id, quote_id, status, origen, ext_folio, uso_cfdi, metodo_pago,
-				forma_pago, moneda, subtotal, iva, total, uuid, xml, issued_on, stamped_at, pdf_file_id, created_by)
-			VALUES ('factura', ?, ?, 'timbrada', 'manual', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?)`,
+				forma_pago, moneda, subtotal, iva, retencion_isr, retencion_iva, total, uuid, xml, issued_on, stamped_at,
+				pdf_file_id, created_by)
+			VALUES ('factura', ?, ?, 'timbrada', 'manual', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?)`,
 			projectID, quoteID, nullIfEmpty(ref), nullIfEmpty(x.Receptor.UsoCFDI), x.MetodoPago,
-			nullIfEmpty(x.FormaPago), moneda, subtotal, iva, total, uuid, string(m.XML), issuedOn(string(m.XML)), x.Timbre.FechaTimbrado, pdfID, userID)
+			nullIfEmpty(x.FormaPago), moneda, subtotal, iva, retISR, retIVA, total, uuid, string(m.XML), issuedOn(string(m.XML)), x.Timbre.FechaTimbrado, pdfID, userID)
 		if err != nil {
 			return err
 		}

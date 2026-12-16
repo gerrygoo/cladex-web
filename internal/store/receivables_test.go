@@ -79,6 +79,13 @@ func TestListReceivables(t *testing.T) {
 		}
 	}
 
+	// The total is the factura's, not the quote's (#95), with its retenciones.
+	exec(`UPDATE comprobantes SET total = 110000, retencion_isr = 1000, retencion_iva = 1067 WHERE uuid = 'A'`)
+	if r := one("factura total"); r.Total != 110000 || r.Balance() != 110000 || r.RetencionISR != 1000 || r.RetencionIVA != 1067 {
+		t.Errorf("factura total: total %v balance %v ISR %v IVA %v", r.Total, r.Balance(), r.RetencionISR, r.RetencionIVA)
+	}
+	exec(`UPDATE comprobantes SET total = 100000, retencion_isr = 0, retencion_iva = 0 WHERE uuid = 'A'`)
+
 	// Filters by estado, moneda, cliente and vendedor.
 	for _, c := range []struct {
 		f    Filters

@@ -46,6 +46,10 @@ func Open(ctx context.Context, dsn string, migrationsFS fs.FS) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("store: migrate: %w", err)
 	}
+	if err := backfillRetenciones(ctx, db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("store: %w", err)
+	}
 	return &Store{db: db}, nil
 }
 

@@ -50,9 +50,10 @@ type Comprobante struct {
 	} `xml:"Receptor"`
 	Conceptos []Concepto `xml:"Conceptos>Concepto"`
 	Impuestos struct {
-		TotalImpuestosTrasladados string     `xml:"TotalImpuestosTrasladados,attr"`
-		TotalImpuestosRetenidos   string     `xml:"TotalImpuestosRetenidos,attr"`
-		Traslados                 []Traslado `xml:"Traslados>Traslado"`
+		TotalImpuestosTrasladados string      `xml:"TotalImpuestosTrasladados,attr"`
+		TotalImpuestosRetenidos   string      `xml:"TotalImpuestosRetenidos,attr"`
+		Retenciones               []Retencion `xml:"Retenciones>Retencion"`
+		Traslados                 []Traslado  `xml:"Traslados>Traslado"`
 	} `xml:"Impuestos"`
 	Timbre *Timbre `xml:"Complemento>TimbreFiscalDigital"`
 	Pagos  *Pagos  `xml:"Complemento>Pagos"`
@@ -77,6 +78,19 @@ type Traslado struct {
 	TasaOCuota string `xml:"TasaOCuota,attr"`
 	Importe    string `xml:"Importe,attr"`
 }
+
+// Retencion is one of the comprobante's retenciones, summed by impuesto: ImpuestoISR or
+// ImpuestoIVA (c_Impuesto; IEPS, 003, is never withheld).
+type Retencion struct {
+	Impuesto string `xml:"Impuesto,attr"`
+	Importe  string `xml:"Importe,attr"`
+}
+
+// The c_Impuesto codes of the retenciones.
+const (
+	ImpuestoISR = "001"
+	ImpuestoIVA = "002"
+)
 
 // Timbre is the SAT's timbre fiscal digital, what makes the CFDI valid.
 type Timbre struct {

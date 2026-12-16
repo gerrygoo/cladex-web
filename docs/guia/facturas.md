@@ -48,7 +48,9 @@ el último pago, el proyecto sale de la lista.
 
 Por cada proyecto se ven su número (con su nombre), el cliente, el vendedor, la factura (su
 folio y su fecha), la **moneda** (MXN o USD) y, en esa moneda, el **total** con IVA, lo
-**pagado** y el **saldo**. También su **vencimiento**: la fecha de la factura más los días de
+**pagado** y el **saldo**. El total es el de la **factura**, no el de la cotización; si la
+factura trae retenciones de ISR o de IVA, ya vienen descontadas, porque eso es lo que paga
+el cliente. Una factura capturada antes de facturar en la app usa el total del proyecto. También su **vencimiento**: la fecha de la factura más los días de
 crédito del proyecto (ver [Condiciones de
 pago](proyectos.md#condiciones-de-pago-contado-o-crédito)). Un proyecto de **Contado** no
 tiene vencimiento.

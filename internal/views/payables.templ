@@ -215,7 +215,15 @@ templ poPayable(p PurchaseOrderPage) {
 				<dd>{ payableAmount(inv.Subtotal, inv.Moneda) }</dd>
 				<dt>IVA</dt>
 				<dd>{ payableAmount(inv.IVA, inv.Moneda) }</dd>
-				if inv.Retenciones > 0 {
+				if inv.RetencionISR > 0 {
+					<dt>Retención de ISR</dt>
+					<dd>{ payableAmount(inv.RetencionISR, inv.Moneda) }</dd>
+				}
+				if inv.RetencionIVA > 0 {
+					<dt>Retención de IVA</dt>
+					<dd>{ payableAmount(inv.RetencionIVA, inv.Moneda) }</dd>
+				}
+				if inv.Retenciones > 0 && inv.RetencionISR == 0 && inv.RetencionIVA == 0 {
 					<dt>Retenciones</dt>
 					<dd>{ payableAmount(inv.Retenciones, inv.Moneda) }</dd>
 				}

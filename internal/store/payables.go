@@ -71,7 +71,10 @@ type SupplierInvoice struct {
 	Moneda       string
 	Subtotal     money.Centavos
 	IVA          money.Centavos
+	// Retenciones is what the factura withholds, RetencionISR plus RetencionIVA.
 	Retenciones  money.Centavos
+	RetencionISR money.Centavos
+	RetencionIVA money.Centavos
 	Total        money.Centavos
 	PDFName      string
 	// DifferenceAcceptedBy names who clicked "Ignorar" on the difference against the O.C.,
@@ -229,7 +232,8 @@ const payableSelect = `
 		si.id, COALESCE(si.uuid, ''), COALESCE(si.folio, ''), COALESCE(si.issued_on, ''),
 		COALESCE(si.emisor_rfc, ''), COALESCE(si.emisor_nombre, ''), COALESCE(si.receptor_rfc, ''),
 		COALESCE(si.metodo_pago, ''), COALESCE(si.forma_pago, ''), COALESCE(si.moneda, ''),
-		COALESCE(si.subtotal, 0), COALESCE(si.iva, 0), COALESCE(si.retenciones, 0), COALESCE(si.total, 0),
+		COALESCE(si.subtotal, 0), COALESCE(si.iva, 0), COALESCE(si.retenciones, 0),
+		COALESCE(si.retencion_isr, 0), COALESCE(si.retencion_iva, 0), COALESCE(si.total, 0),
 		COALESCE(si.pdf_name, ''), COALESCE(au.name, ''), COALESCE(si.difference_accepted_at, ''),
 		COALESCE(iu.name, ''), COALESCE(si.created_at, ''),
 		COALESCE(si.sat_estado, ''), COALESCE(si.sat_nota, ''), COALESCE(si.sat_revisado_at, ''),
@@ -253,7 +257,7 @@ func scanPayable(row interface{ Scan(...any) error }) (*Payable, error) {
 		&p.ProjectFolio, &p.ProjectName, &p.CustomerName, &p.SupplierName, &p.SupplierRFC,
 		&p.CreditDays, &p.DueOnSet, &p.Paid, &p.Payments, &p.MissingComplements,
 		&invID, &inv.UUID, &inv.Folio, &inv.IssuedOn, &inv.EmisorRFC, &inv.EmisorNombre, &inv.ReceptorRFC,
-		&inv.MetodoPago, &inv.FormaPago, &inv.Moneda, &inv.Subtotal, &inv.IVA, &inv.Retenciones, &inv.Total,
+		&inv.MetodoPago, &inv.FormaPago, &inv.Moneda, &inv.Subtotal, &inv.IVA, &inv.Retenciones, &inv.RetencionISR, &inv.RetencionIVA, &inv.Total,
 		&inv.PDFName, &inv.DifferenceAcceptedBy, &inv.DifferenceAcceptedAt, &inv.CreatedByName, &inv.CreatedAt,
 		&inv.SAT.Estado, &inv.SAT.Nota, &inv.SAT.At, &efos, &efosNota)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -449,6 +453,10 @@ func (s *Store) RecordSupplierInvoice(ctx context.Context, id, userID int64, xml
 		}
 		amounts[name] = c
 	}
+	retISR, retIVA, err := xmlRetenciones(x)
+	if err != nil {
+		return manualErr("No se pudieron leer las retenciones del XML.")
+	}
 	issued := issuedOn(string(xmlDoc))
 	if issued == "" {
 		return manualErr("No se pudo leer la fecha de la factura del XML.")
@@ -494,11 +502,12 @@ func (s *Store) RecordSupplierInvoice(ctx context.Context, id, userID int64, xml
 		folio := xmlFolio(x)
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO supplier_invoices (payable_id, uuid, folio, issued_on, emisor_rfc, emisor_nombre, receptor_rfc,
-				metodo_pago, forma_pago, moneda, subtotal, iva, retenciones, total, xml, pdf_name, pdf, created_by)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				metodo_pago, forma_pago, moneda, subtotal, iva, retenciones, retencion_isr, retencion_iva, total, xml,
+				pdf_name, pdf, created_by)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			id, uuid, nullIfEmpty(folio), issued, strings.ToUpper(x.Emisor.Rfc), x.Emisor.Nombre, strings.ToUpper(x.Receptor.Rfc),
 			x.MetodoPago, nullIfEmpty(x.FormaPago), x.Moneda, amounts["subtotal"], amounts["IVA"], amounts["retenciones"],
-			amounts["total"], string(xmlDoc), pdfName, pdfData, userID); err != nil {
+			retISR, retIVA, amounts["total"], string(xmlDoc), pdfName, pdfData, userID); err != nil {
 			return err
 		}
 		name := "Factura del proveedor"

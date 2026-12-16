@@ -9,17 +9,26 @@ import (
 	"github.com/gerrygoo/cladex-web/internal/money"
 )
 
-// supplierXML is a supplier's stamped factura to Cladex.
-func supplierXML(uuid, emisorRFC, receptorRFC, moneda, metodo, fecha, subtotal, iva, ret, total string) string {
+// supplierXML is a supplier's stamped factura to Cladex. ret is its
+// TotalImpuestosRetenidos, retenciones its Retencion lines: impuesto and importe.
+func supplierXML(uuid, emisorRFC, receptorRFC, moneda, metodo, fecha, subtotal, iva, ret, total string, retenciones ...[2]string) string {
 	retAttr := ""
 	if ret != "" {
 		retAttr = ` TotalImpuestosRetenidos="` + ret + `"`
+	}
+	impuestos := "/>"
+	if len(retenciones) > 0 {
+		impuestos = "><cfdi:Retenciones>"
+		for _, r := range retenciones {
+			impuestos += `<cfdi:Retencion Impuesto="` + r[0] + `" Importe="` + r[1] + `"/>`
+		}
+		impuestos += "</cfdi:Retenciones></cfdi:Impuestos>"
 	}
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="4.0" Serie="B" Folio="77" Fecha="` + fecha + `T09:00:00" FormaPago="99" SubTotal="` + subtotal + `" Moneda="` + moneda + `" Total="` + total + `" TipoDeComprobante="I" Exportacion="01" MetodoPago="` + metodo + `" LugarExpedicion="64000" Sello="abc" NoCertificado="1">
   <cfdi:Emisor Rfc="` + emisorRFC + `" Nombre="CABLE ANTI ROBO" RegimenFiscal="601"/>
   <cfdi:Receptor Rfc="` + receptorRFC + `" Nombre="CLADEX" DomicilioFiscalReceptor="64000" RegimenFiscalReceptor="601" UsoCFDI="G01"/>
-  <cfdi:Impuestos TotalImpuestosTrasladados="` + iva + `"` + retAttr + `/>
+  <cfdi:Impuestos TotalImpuestosTrasladados="` + iva + `"` + retAttr + impuestos + `
   <cfdi:Complemento>
     <tfd:TimbreFiscalDigital Version="1.1" UUID="` + uuid + `" FechaTimbrado="` + fecha + `T09:01:00" RfcProvCertif="SPR190613I52" SelloCFD="a" NoCertificadoSAT="1" SelloSAT="b"/>
   </cfdi:Complemento>
@@ -71,17 +80,27 @@ func TestPayableLifecycle(t *testing.T) {
 		t.Fatalf("payment over the saldo: %v", err)
 	}
 
-	// The factura: $3 over the O.C., with a retención of $0.50.
+	// The factura: $3 over the O.C., with retenciones of $0.20 of ISR and $0.30 of IVA.
 	doc := supplierXML("aaaaaaaa-1111-2222-3333-444444444444", "CAR191126QX6", "CLA010101AB1", "MXN", "PPD",
-		"2026-12-05", "1108.00", "177.28", "0.50", "1288.28")
+		"2026-12-05", "1108.00", "177.28", "0.50", "1288.28", [2]string{"001", "0.20"}, [2]string{"002", "0.30"})
 	if err := s.RecordSupplierInvoice(ctx, p.ID, userID, []byte(doc), &NewFile{Filename: "b77.pdf", Data: []byte("%PDF")}); err != nil {
 		t.Fatalf("RecordSupplierInvoice: %v", err)
 	}
 	p, _ = s.PayableOfPO(ctx, poID)
 	inv := p.Invoice
 	if inv == nil || inv.UUID != "AAAAAAAA-1111-2222-3333-444444444444" || inv.Folio != "B-77" || inv.IssuedOn != "2026-12-05" ||
-		inv.MetodoPago != "PPD" || inv.Retenciones != 50 || inv.Total != 128_828 || inv.PDFName != "b77.pdf" {
+		inv.MetodoPago != "PPD" || inv.Retenciones != 50 || inv.RetencionISR != 20 || inv.RetencionIVA != 30 || inv.Total != 128_828 || inv.PDFName != "b77.pdf" {
 		t.Fatalf("invoice = %+v", inv)
+	}
+	// A factura recorded before migration 0061 gets its retenciones from its XML on start.
+	if _, err := s.db.ExecContext(ctx, `UPDATE supplier_invoices SET retencion_isr = 0, retencion_iva = 0`); err != nil {
+		t.Fatal(err)
+	}
+	if err := backfillRetenciones(ctx, s.db); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s.PayableOfPO(ctx, poID); p.Invoice.RetencionISR != 20 || p.Invoice.RetencionIVA != 30 {
+		t.Errorf("backfilled: ISR %v IVA %v", p.Invoice.RetencionISR, p.Invoice.RetencionIVA)
 	}
 	if p.Owed() != 128_828 || p.Balance() != 28_828 || p.DueOn() != "2027-01-04" || p.Difference() != 300 || !p.DifferencePending() {
 		t.Fatalf("with invoice: owed %v balance %v due %s diff %v", p.Owed(), p.Balance(), p.DueOn(), p.Difference())
