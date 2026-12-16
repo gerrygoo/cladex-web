@@ -27,6 +27,10 @@ const (
 	// AvisoComplementoProveedor is the monthly email, on day 5, of the payments to
 	// suppliers whose complemento de pago hasn't been uploaded (#94 B).
 	AvisoComplementoProveedor = "complemento_proveedor"
+	// AvisoComplementoCierre is the email of the last 3 días hábiles of each month (#100
+	// A.9): the month's payments to suppliers still without complemento, before the
+	// day-5 deadline.
+	AvisoComplementoCierre = "complemento_proveedor_cierre"
 	// AvisoVencimientoProveedor is the daily email of the cuentas por pagar about to fall
 	// due or overdue (#94 C).
 	AvisoVencimientoProveedor = "vencimiento_proveedor"
@@ -73,6 +77,8 @@ var AvisoKinds = []AvisoKind{
 		"El primer día hábil de cada mes a las 9:00: los proyectos perdidos el mes anterior, con su cliente, su valor sin IVA y el motivo.", false},
 	{AvisoComplementoProveedor, "Complementos de pago de proveedores pendientes",
 		"El día 5 de cada mes a las 9:00, si hay pagos a proveedores con factura PPD de meses anteriores que todavía no tienen su complemento de pago.", true},
+	{AvisoComplementoCierre, "Complementos de pago de proveedores: aviso antes del cierre de mes",
+		"En los últimos 3 días hábiles de cada mes a las 9:00, si hay pagos a proveedores de ese mes con factura PPD que todavía no tienen su complemento de pago.", true},
 	{AvisoVencimientoProveedor, "Vencimientos de cuentas por pagar",
 		"Cada día a las 9:00, si hay cuentas por pagar que vencen en 5, 3 o 1 días, que vencen ese día, o que ya vencieron sin pagarse.", true},
 }

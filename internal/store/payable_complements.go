@@ -270,6 +270,13 @@ type MissingComplement struct {
 // MissingSupplierComplements lists the payments made before day before (YYYY-MM-DD) on a
 // P.P.D. factura of a supplier that have no complemento yet, by supplier and day.
 func (s *Store) MissingSupplierComplements(ctx context.Context, before string) ([]MissingComplement, error) {
+	return s.MissingSupplierComplementsBetween(ctx, "", before)
+}
+
+// MissingSupplierComplementsBetween is MissingSupplierComplements of the payments made
+// from day from (inclusive) to day before (exclusive), for the end-of-month aviso of the
+// month's payments (#100 A.9).
+func (s *Store) MissingSupplierComplementsBetween(ctx context.Context, from, before string) ([]MissingComplement, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT po.id, COALESCE(po.number, ''), p.folio, COALESCE(su.name, si.emisor_nombre), COALESCE(si.folio, ''),
 			si.moneda, sp.amount, sp.paid_on
@@ -279,8 +286,8 @@ func (s *Store) MissingSupplierComplements(ctx context.Context, before string) (
 		JOIN purchase_orders po ON po.id = pa.purchase_order_id
 		JOIN projects p ON p.id = po.project_id
 		LEFT JOIN suppliers su ON su.id = po.supplier_id
-		WHERE sp.deleted_at IS NULL AND sp.complement_id IS NULL AND sp.paid_on < ?
-		ORDER BY 4 COLLATE NOCASE, sp.paid_on, sp.id`, before)
+		WHERE sp.deleted_at IS NULL AND sp.complement_id IS NULL AND sp.paid_on >= ? AND sp.paid_on < ?
+		ORDER BY 4 COLLATE NOCASE, sp.paid_on, sp.id`, from, before)
 	if err != nil {
 		return nil, fmt.Errorf("store: missing supplier complements: %w", err)
 	}

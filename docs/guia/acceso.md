@@ -73,6 +73,13 @@ Los avisos que hay:
     complemento de pago (se sube en la cuenta por pagar de la orden de compra), con el
     proveedor, la orden de compra, el proyecto, el monto y el enlace. Si no falta ninguno,
     no llega nada.
+  - **Complementos de pago de proveedores: aviso antes del cierre de mes**: en los
+    últimos 3 días hábiles de cada mes (sin los [días
+    inhábiles](administracion.md#días-inhábiles)), a las 9:00, los pagos a proveedores **de
+    ese mes** con factura PPD que todavía no tienen su complemento, con el proveedor, la
+    orden de compra, el proyecto, la fecha y el monto del pago con su moneda, el límite
+    (día 5 del mes siguiente) y el enlace. Es aparte del aviso del día 5. Si no falta
+    ninguno, no llega nada.
   - **Vencimientos de cuentas por pagar**: cada día a las 9:00, un correo con las cuentas
     por pagar que vencen en 5, 3 o 1 días, las que vencen ese día y las que ya vencieron
     sin pagarse (esas, cada día hasta que se registre el pago), con el proveedor, la orden

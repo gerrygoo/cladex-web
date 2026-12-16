@@ -16,4 +16,5 @@ func init() {
 	jobKindLabels[avisos.PerdidosJobKind] = "Resumen mensual de proyectos perdidos"
 	jobKindLabels[avisos.ComplementosJobKind] = "Aviso mensual de complementos de proveedores pendientes"
 	jobKindLabels[avisos.VencimientosJobKind] = "Aviso diario de vencimientos de cuentas por pagar"
+	jobKindLabels[avisos.CierreJobKind] = "Aviso de complementos de proveedores antes del cierre de mes"
 }
