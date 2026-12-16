@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/gerrygoo/cladex-web/internal/facturacion"
@@ -75,6 +76,21 @@ func (f *Facturas) CuentasPorCobrar(w http.ResponseWriter, r *http.Request) {
 	user, _ := UserFromContext(ctx)
 	lv := views.ListView{Base: "/cuentas-por-cobrar", Sort: sortCol, Dir: dir, Filters: filters}
 	views.ReceivablesPage(views.Receivables{Rows: rows, Today: today(r)}, lv, customers, owners, navUserView(user)).Render(ctx, w)
+}
+
+// FlujoDeEfectivo handles GET /flujo-de-efectivo (#95, admins): the cuentas por cobrar
+// and por pagar in one list, filtered per the query. Its days are Mexico City's, like the
+// cuentas por cobrar's states.
+func (f *Facturas) FlujoDeEfectivo(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	day := time.Now().In(store.MexicoCity()).Format("2006-01-02")
+	cf, err := f.store.CashFlow(ctx, day)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	user, _ := UserFromContext(ctx)
+	views.CashFlowListPage(views.NewCashFlowPage(cf, day, r.URL.Query()), navUserView(user)).Render(ctx, w)
 }
 
 func (f *Facturas) load(w http.ResponseWriter, r *http.Request) *store.Comprobante {

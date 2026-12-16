@@ -1,6 +1,7 @@
 # Flujo de efectivo
 
-Designed 2026-12-15 for #95; nothing built yet. One admin-only view that puts what the
+Designed 2026-12-15 for #95; F1 and F2 built 2026-12-15 (branch
+`worktree-flujo-efectivo`). One admin-only view that puts what the
 clients owe Cladex (#93, Cuentas por cobrar) next to what Cladex owes its suppliers
 (#94, Cuentas por pagar), with a weekly and monthly summary, an optional projection
 from the bank balance, and an Excel export. #96 (Gastos de operación) later adds a
@@ -62,7 +63,8 @@ third kind of line; see "Room for #96".
 
 `GET /flujo-de-efectivo`, admin only, in the admin nav next to the two cuentas.
 
-**List**, one line per cuenta: tipo (Por cobrar / Por pagar), cliente or proveedor,
+**List** (built as decided, plus a Periodo of todo / 4 / 8 weeks / 3 months, which never
+hides Vencido), one line per cuenta: tipo (Por cobrar / Por pagar), cliente or proveedor,
 proyecto, documento (our factura's folio, or the supplier's), moneda, total, retención
 ISR, retención IVA, saldo, vencimiento, estado. Vencido group first, then by
 vencimiento. Filters: periodo (vencimiento between two days), tipo, estado, moneda,
@@ -81,8 +83,8 @@ the line, as it already does there.
 
 | Slice | What | Notes |
 |---|---|---|
-| F1 | Retenciones split and amounts from facturas | parser, migration + backfill, receivable total from its factura, tests on sample XMLs with ISR and IVA retenidos |
-| F2 | The list | `ListCashFlow`, page, filters, Vencido group, O.C.-sin-factura notice |
+| F1 ✅ | Retenciones split and amounts from facturas | parser, migration + backfill, receivable total from its factura, tests on sample XMLs with ISR and IVA retenidos |
+| F2 ✅ | The list | `ListCashFlow`, page, filters, Vencido group, O.C.-sin-factura notice |
 | F3 | Summary and bank balance | weekly/monthly tables, `bank_balances` with history, projection, stale mark |
 | F4 | Excel export | excelize, two sheets, same filters |
 

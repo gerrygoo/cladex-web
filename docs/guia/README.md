@@ -22,6 +22,7 @@ parte de este manual que la explica.
 | [Productos](productos.md) | Buscar, dar de alta y editar productos; cómo se calcula cada precio; conversiones de unidades |
 | [Documentos oficiales](documentos.md) | Ver y descargar fichas técnicas, presentaciones y material de capacitación |
 :::admin
+| [Flujo de efectivo](flujo-de-efectivo.md) | Lo que va a entrar de los clientes y lo que va a salir a los proveedores, en una sola lista (solo administradores) |
 | [Administración](administracion.md) | Márgenes; materiales; usuarios; unidades; familias y tipos de cotización (solo administradores) |
 :::
 | [Glosario](glosario.md) | Qué significa cada término: folio, serie, estados, margen… |

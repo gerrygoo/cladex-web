@@ -1,0 +1,160 @@
+package views
+
+import "github.com/gerrygoo/cladex-web/internal/store"
+
+// CashFlowListPage is Flujo de efectivo (#95, admins): the cuentas por cobrar and por
+// pagar in one list, Vencido from both sides first, then by vencimiento; amounts are the
+// facturas', with their retenciones, in their own moneda, never converted.
+templ CashFlowListPage(p CashFlowPage, user *NavUser) {
+	@Layout("Flujo de efectivo", user) {
+		<div class="page-title">
+			<h1>Flujo de efectivo</h1>
+			@HelpLink(HelpFlujoDeEfectivo)
+		</div>
+		<p>Lo que va a entrar de los clientes y lo que va a salir a los proveedores, con los montos de las facturas. Para registrar un pago, abre la cuenta.</p>
+		<form method="get" action="/flujo-de-efectivo" class="filters">
+			<label>
+				Periodo
+				<select name="periodo">
+					for _, c := range CashFlowPeriods {
+						<option value={ c.Value } selected?={ c.Value == p.Periodo }>{ c.Label }</option>
+					}
+				</select>
+			</label>
+			<label>
+				Tipo
+				<select name="tipo">
+					<option value="">Todos</option>
+					for _, k := range []string{store.CashFlowCobrar, store.CashFlowPagar} {
+						<option value={ k } selected?={ k == p.Tipo }>{ store.CashFlowKinds[k] }</option>
+					}
+				</select>
+			</label>
+			<label>
+				Estado
+				<select name="estado">
+					<option value="">Todos</option>
+					for _, s := range []string{store.ReceivableVencido, store.ReceivablePorVencer, store.ReceivableAlCorriente} {
+						<option value={ s } selected?={ s == p.Estado }>{ store.ReceivableLabels[s] }</option>
+					}
+				</select>
+			</label>
+			<label>
+				Moneda
+				<select name="moneda">
+					<option value="">Todas</option>
+					for _, m := range []string{"MXN", "USD"} {
+						<option value={ m } selected?={ m == p.Moneda }>{ m }</option>
+					}
+				</select>
+			</label>
+			<button type="submit">Filtrar</button>
+			if p.HasFilters() {
+				<a href="/flujo-de-efectivo">Quitar filtros</a>
+			}
+		</form>
+		if p.PendingInvoices > 0 {
+			<div class="notice warning">
+				<p>
+					{ pendingInvoicesText(p.PendingInvoices) }
+					<a href="/cuentas-por-pagar?estado=Pendiente+de+factura">Ver cuáles</a>
+				</p>
+			</div>
+		}
+		if len(p.Lines) == 0 {
+			if p.HasFilters() {
+				<p>Ninguna cuenta coincide con el filtro.</p>
+			} else {
+				<p>No hay nada por cobrar ni por pagar.</p>
+			}
+		} else {
+			<div class="table-scroll">
+				<table class="forecast-table cash-flow">
+					<thead>
+						<tr>
+							<th scope="col">Tipo</th>
+							<th scope="col">Cliente o proveedor</th>
+							<th scope="col">Proyecto</th>
+							<th scope="col">Factura</th>
+							<th scope="col">Moneda</th>
+							<th scope="col" class="num">Total</th>
+							<th scope="col" class="num">Ret. ISR</th>
+							<th scope="col" class="num">Ret. IVA</th>
+							<th scope="col" class="num">Saldo</th>
+							<th scope="col">Vencimiento</th>
+							<th scope="col">Estado</th>
+						</tr>
+					</thead>
+					if over := p.Overdue(); len(over) > 0 {
+						<tbody>
+							<tr class="group">
+								<th scope="rowgroup" colspan="11">Vencido</th>
+							</tr>
+							for _, l := range over {
+								@cashFlowRow(l)
+							}
+						</tbody>
+					}
+					if next := p.Upcoming(); len(next) > 0 {
+						<tbody>
+							<tr class="group">
+								<th scope="rowgroup" colspan="11">Por vencimiento</th>
+							</tr>
+							for _, l := range next {
+								@cashFlowRow(l)
+							}
+						</tbody>
+					}
+					<tfoot>
+						for _, t := range p.Totals() {
+							<tr>
+								<th scope="row" colspan="8">{ "Por cobrar en " + t.Moneda }</th>
+								<td class="num">{ payableAmount(t.Cobrar, t.Moneda) }</td>
+								<td colspan="2"></td>
+							</tr>
+							<tr>
+								<th scope="row" colspan="8">{ "Por pagar en " + t.Moneda }</th>
+								<td class="num">{ payableAmount(t.Pagar, t.Moneda) }</td>
+								<td colspan="2"></td>
+							</tr>
+							<tr>
+								<th scope="row" colspan="8">{ "Neto en " + t.Moneda }</th>
+								<td class="num"><strong>{ payableAmount(t.Neto(), t.Moneda) }</strong></td>
+								<td colspan="2"></td>
+							</tr>
+						}
+					</tfoot>
+				</table>
+			</div>
+			<p><small>Montos de las facturas, con IVA y con las retenciones ya descontadas del total y del saldo: es lo que entra o sale del banco. Los dólares no se convierten a pesos.</small></p>
+		}
+	}
+}
+
+templ cashFlowRow(l store.CashFlowLine) {
+	<tr>
+		<td>{ store.CashFlowKinds[l.Kind] }</td>
+		<td class="customer">{ l.Party }</td>
+		<th scope="row"><a href={ templ.URL(projectPath(l.ProjectFolio)) }>{ l.ProjectLabel }</a></th>
+		<td>
+			<a href={ templ.URL(cashFlowLineHref(l)) }>{ orDash(l.Document) }</a>
+			if l.NoFactura {
+				<br/>
+				<small>Sin factura en el sistema</small>
+			}
+		</td>
+		<td>{ l.Currency }</td>
+		<td class="num">{ l.Total.String() }</td>
+		<td class="num">{ cashFlowRetencion(l.RetencionISR) }</td>
+		<td class="num">{ cashFlowRetencion(l.RetencionIVA) }</td>
+		<td class="num">{ payableAmount(l.Balance, l.Currency) }</td>
+		<td>{ cashFlowDueText(l) }</td>
+		<td>
+			if l.Overdue() {
+				<strong class="overdue">{ store.ReceivableLabels[l.State] }</strong>
+			} else {
+				{ store.ReceivableLabels[l.State] }
+			}
+		</td>
+	</tr>
+}

@@ -209,7 +209,7 @@ func Layout(title string, user *NavUser) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			if user.IsAdmin {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "<li><a href=\"/cuentas-por-cobrar\">Cuentas por cobrar</a></li><li><a href=\"/cuentas-por-pagar\">Cuentas por pagar</a></li>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "<li><a href=\"/cuentas-por-cobrar\">Cuentas por cobrar</a></li><li><a href=\"/cuentas-por-pagar\">Cuentas por pagar</a></li><li><a href=\"/flujo-de-efectivo\">Flujo de efectivo</a></li>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

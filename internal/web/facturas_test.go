@@ -1267,3 +1267,54 @@ func TestManualFacturaCreditDays(t *testing.T) {
 		t.Errorf("after a manual P.P.D. factura with 45 días: %d", p.CreditDays)
 	}
 }
+
+// Flujo de efectivo (#95): an invoiced proyecto's saldo shows as por cobrar with its
+// factura, in the moneda's totals, and the filters narrow it; only admins see it. Backs
+// docs/guia/flujo-de-efectivo.md.
+func TestFlujoDeEfectivo(t *testing.T) {
+	a := newTestAuth(t)
+	ctx := context.Background()
+	admin := createTestUser(t, a, "gerry", "admin", "hunter2")
+	vendedor := createTestUser(t, a, "emilio", "vendedor", "hunter2")
+	svc, _ := testFacturacion(t, a, admin)
+	f := NewFacturas(a.store, svc, nil)
+	list := func(query string) string {
+		t.Helper()
+		rec := doForm(t, a, admin, adminOnly(a, f.FlujoDeEfectivo), "GET", "/flujo-de-efectivo?"+query, nil, nil, false)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET = %d", rec.Code)
+		}
+		return rec.Body.String()
+	}
+	if rec := doForm(t, a, vendedor, adminOnly(a, f.FlujoDeEfectivo), "GET", "/flujo-de-efectivo", nil, nil, false); rec.Code != http.StatusForbidden {
+		t.Errorf("vendedor = %d, want 403", rec.Code)
+	}
+	if body := list(""); !strings.Contains(body, "No hay nada por cobrar ni por pagar.") {
+		t.Error("empty flujo doesn't say so")
+	}
+
+	folio := facturaFixture(t, a, admin)
+	project, _ := a.store.ProjectByFolio(ctx, folio)
+	if err := a.store.SetCreditTerms(ctx, project.ID, admin, 30); err != nil {
+		t.Fatal(err)
+	}
+	id := recordTestFactura(t, a, admin, folio, "PPD")
+	body := list("")
+	for _, want := range []string{"Por cobrar", "A-153", `href="/facturas/` + strconv.FormatInt(id, 10) + `"`,
+		`href="/proyectos/` + folio + `"`, "12/12/2026", "Por cobrar en MXN", "Neto en MXN", project.Total.String()} {
+		if !strings.Contains(body, want) {
+			t.Errorf("flujo missing %q", want)
+		}
+	}
+	if strings.Contains(body, "en USD") {
+		t.Error("a USD total with no USD cuenta")
+	}
+	for _, q := range []string{"tipo=pagar", "moneda=USD"} {
+		if body := list(q); strings.Contains(body, "A-153") || !strings.Contains(body, "Ninguna cuenta coincide con el filtro.") {
+			t.Errorf("%s shows the cuenta por cobrar", q)
+		}
+	}
+	if body := list("tipo=cobrar&moneda=MXN&periodo=13"); !strings.Contains(body, "A-153") || !strings.Contains(body, "Quitar filtros") {
+		t.Error("matching filters hide the cuenta")
+	}
+}

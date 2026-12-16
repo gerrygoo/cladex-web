@@ -1978,6 +1978,14 @@ span.qty-unit {
   white-space: nowrap;
 }
 
+/* Flujo de efectivo (#95): Vencido and the rest are two groups of one table, each
+   under a full-width heading row. */
+table.cash-flow tr.group th {
+  text-align: left;
+  font-weight: bold;
+  background: color-mix(in srgb, var(--text-muted) 8%, var(--bg));
+}
+
 /* Cuentas por pagar (#94): the list's filters, a row of links with the current one bold */
 nav.filter-links {
   display: flex;

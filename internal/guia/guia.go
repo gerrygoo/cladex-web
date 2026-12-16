@@ -53,6 +53,7 @@ var pageDefs = []pageDef{
 	{"ordenes-de-compra", "ordenes-de-compra.md", "Órdenes de compra a proveedor", false},
 	{"productos", "productos.md", "Productos", false},
 	{"facturas", "facturas.md", "Facturas", false},
+	{"flujo-de-efectivo", "flujo-de-efectivo.md", "Flujo de efectivo", true},
 	{"documentos", "documentos.md", "Documentos oficiales", false},
 	{"administracion", "administracion.md", "Administración", true},
 	{"glosario", "glosario.md", "Glosario", false},

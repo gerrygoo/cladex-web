@@ -213,6 +213,8 @@ func NewMux(build Build, staticFS fs.FS, guide *guia.Guide, db *store.Store, coo
 	// Cuentas por pagar (#94): only admins see and record them.
 	mux.Handle("GET /cuentas-por-pagar", admin(payables.List))
 	mux.Handle("GET /cuentas-por-cobrar", admin(facturas.CuentasPorCobrar))
+	// Flujo de efectivo (#95): both cuentas in one list, admins only.
+	mux.Handle("GET /flujo-de-efectivo", admin(facturas.FlujoDeEfectivo))
 	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/condiciones", admin(payables.Condiciones))
 	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/factura", admin(payables.Factura))
 	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/factura/ignorar", admin(payables.Ignorar))
