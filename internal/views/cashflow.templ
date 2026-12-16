@@ -53,6 +53,7 @@ templ CashFlowListPage(p CashFlowPage, user *NavUser) {
 				<a href="/flujo-de-efectivo">Quitar filtros</a>
 			}
 		</form>
+		<p><a href={ templ.URL(p.ExcelHref()) } download>Exportar a Excel</a> <small>con los filtros aplicados, el detalle y el resumen por semana y por mes.</small></p>
 		if p.PendingInvoices > 0 {
 			<div class="notice warning">
 				<p>

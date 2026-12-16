@@ -145,6 +145,20 @@ func cashFlowPeriodEnd(today string, weeks int) string {
 	return monday.AddDate(0, 0, 7*weeks-1).Format("2006-01-02")
 }
 
+// ExcelHref is the Exportar a Excel link: the same filters.
+func (p CashFlowPage) ExcelHref() string {
+	q := url.Values{}
+	for k, v := range map[string]string{"tipo": p.Tipo, "estado": p.Estado, "moneda": p.Moneda, "periodo": p.Periodo} {
+		if v != "" {
+			q.Set(k, v)
+		}
+	}
+	if len(q) == 0 {
+		return "/flujo-de-efectivo/excel"
+	}
+	return "/flujo-de-efectivo/excel?" + q.Encode()
+}
+
 // HasFilters reports whether any filter is on.
 func (p CashFlowPage) HasFilters() bool {
 	return p.Tipo != "" || p.Estado != "" || p.Moneda != "" || p.Periodo != ""

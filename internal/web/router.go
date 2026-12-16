@@ -215,6 +215,7 @@ func NewMux(build Build, staticFS fs.FS, guide *guia.Guide, db *store.Store, coo
 	mux.Handle("GET /cuentas-por-cobrar", admin(facturas.CuentasPorCobrar))
 	// Flujo de efectivo (#95): both cuentas in one list, admins only.
 	mux.Handle("GET /flujo-de-efectivo", admin(facturas.FlujoDeEfectivo))
+	mux.Handle("GET /flujo-de-efectivo/excel", admin(facturas.FlujoDeEfectivoExcel))
 	mux.Handle("POST /flujo-de-efectivo/saldo", admin(facturas.SaldoEnBancos))
 	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/condiciones", admin(payables.Condiciones))
 	mux.Handle("POST /proyectos/{folio}/ordenes-de-compra/{id}/cuenta/factura", admin(payables.Factura))

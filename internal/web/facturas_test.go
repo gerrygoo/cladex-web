@@ -1342,6 +1342,23 @@ func TestFlujoDeEfectivo(t *testing.T) {
 			t.Errorf("with saldo, missing %q", want)
 		}
 	}
+
+	// Exportar a Excel: the same filters, as a workbook to download.
+	if !strings.Contains(body, `href="/flujo-de-efectivo/excel"`) {
+		t.Error("no Exportar a Excel link")
+	}
+	if body := list("tipo=cobrar&moneda=MXN"); !strings.Contains(body, `href="/flujo-de-efectivo/excel?moneda=MXN&amp;tipo=cobrar"`) {
+		t.Error("the Excel link drops the filters")
+	}
+	rec := doForm(t, a, admin, adminOnly(a, f.FlujoDeEfectivoExcel), "GET", "/flujo-de-efectivo/excel?tipo=cobrar", nil, nil, false)
+	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "application/vnd.openxmlformats") ||
+		!strings.Contains(rec.Header().Get("Content-Disposition"), "attachment; filename=flujo-de-efectivo-") ||
+		!bytes.HasPrefix(rec.Body.Bytes(), []byte("PK")) {
+		t.Errorf("excel = %d %v", rec.Code, rec.Header())
+	}
+	if vrec := doForm(t, a, vendedor, adminOnly(a, f.FlujoDeEfectivoExcel), "GET", "/flujo-de-efectivo/excel", nil, nil, false); vrec.Code != http.StatusForbidden {
+		t.Errorf("vendedor excel = %d, want 403", vrec.Code)
+	}
 	if vrec := doForm(t, a, vendedor, adminOnly(a, f.SaldoEnBancos), "POST", "/flujo-de-efectivo/saldo",
 		nil, url.Values{"mxn": {"1"}, "fecha": {"2026-12-01"}}, false); vrec.Code != http.StatusForbidden {
 		t.Errorf("vendedor saldo = %d, want 403", vrec.Code)

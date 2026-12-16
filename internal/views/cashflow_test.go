@@ -1,8 +1,11 @@
 package views
 
 import (
+	"bytes"
 	"net/url"
 	"testing"
+
+	"github.com/xuri/excelize/v2"
 
 	"github.com/gerrygoo/cladex-web/internal/store"
 )
@@ -95,5 +98,74 @@ func TestCashFlowPageProjection(t *testing.T) {
 	}
 	if got := cashFlowWeekText(store.CashFlowBucket{Start: "2026-12-14", End: "2026-12-20"}); got != "14/12/2026 al 20/12/2026" {
 		t.Error(got)
+	}
+}
+
+// The workbook has the lines with the filters shown in the heading, amounts as numbers
+// and dates as dates, and the summary of each moneda apart, by week and by month.
+func TestWriteCashFlowExcel(t *testing.T) {
+	cf := &store.CashFlow{PendingInvoices: 1, Lines: []store.CashFlowLine{
+		{Kind: store.CashFlowPagar, Party: "Cable Anti Robo", ProjectLabel: "QA0001", Document: "B-77", Currency: "MXN",
+			Total: 128_478, RetencionISR: 20, RetencionIVA: 30, Balance: 128_478, DueOn: "2026-12-01", State: store.ReceivableVencido},
+		{Kind: store.CashFlowCobrar, Party: "Grupo PEME", ProjectLabel: "QA0002", Document: "F-12", Currency: "USD",
+			Total: 50_000, Balance: 30_000, DueOn: "2026-12-22", State: store.ReceivableAlCorriente},
+	}}
+	balances := []store.BankBalance{{Moneda: "MXN", Amount: 100_000, AsOf: "2026-12-15"}}
+	v, _ := url.ParseQuery("periodo=8")
+	var buf bytes.Buffer
+	if err := WriteCashFlowExcel(&buf, NewCashFlowPage(cf, "2026-12-16", v, balances)); err != nil {
+		t.Fatal(err)
+	}
+	x, err := excelize.OpenReader(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer x.Close()
+	if got := x.GetSheetList(); len(got) != 3 || got[0] != "Detalle" || got[1] != "Por semana" || got[2] != "Por mes" {
+		t.Fatalf("sheets %v", got)
+	}
+	cell := func(sheet, name string) string {
+		t.Helper()
+		v, err := x.GetCellValue(sheet, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	raw := func(sheet, name string) string {
+		t.Helper()
+		v, err := x.GetCellValue(sheet, name, excelize.Options{RawCellValue: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	for _, c := range []struct{ sheet, cell, want string }{
+		{"Detalle", "A2", "Al 16/12/2026 · Periodo: Próximas 8 semanas"},
+		{"Detalle", "A4", "Grupo"},
+		{"Detalle", "A5", "Vencido"},
+		{"Detalle", "C5", "Cable Anti Robo"},
+		{"Detalle", "J5", "1,284.78"},
+		{"Detalle", "H5", "0.20"},
+		{"Detalle", "K5", "01/12/2026"},
+		{"Detalle", "A6", "Por vencimiento"},
+		{"Detalle", "F6", "USD"},
+		{"Por semana", "A4", "Pesos (MXN)"},
+		{"Por semana", "A5", "Saldo en bancos: $1,000.00 MXN, actualizado el 15/12/2026"},
+		{"Por semana", "G6", "Saldo al cierre"},
+		{"Por semana", "A7", "Vencido"},
+		{"Por semana", "G7", "-284.78"},
+		{"Por semana", "A8", "14/12/2026 al 20/12/2026"},
+		{"Por mes", "A8", "Diciembre 2026"},
+	} {
+		if got := cell(c.sheet, c.cell); got != c.want {
+			t.Errorf("%s!%s = %q, want %q", c.sheet, c.cell, got, c.want)
+		}
+	}
+	if got := raw("Detalle", "J5"); got != "1284.78" {
+		t.Errorf("saldo is not a number: %q", got)
+	}
+	if name := CashFlowExcelName("2026-12-16"); name != "flujo-de-efectivo-2026-12-16.xlsx" {
+		t.Error(name)
 	}
 }

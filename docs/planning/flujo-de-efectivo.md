@@ -1,6 +1,6 @@
 # Flujo de efectivo
 
-Designed 2026-12-15 for #95; F1–F3 built 2026-12-15 (branch
+Designed 2026-12-15 for #95; F1–F4 built 2026-12-15 (branch
 `worktree-flujo-efectivo`). One admin-only view that puts what the
 clients owe Cladex (#93, Cuentas por cobrar) next to what Cladex owes its suppliers
 (#94, Cuentas por pagar), with a weekly and monthly summary, an optional projection
@@ -55,9 +55,9 @@ third kind of line; see "Room for #96".
    as_of date, created_by, created_at); the current balance per moneda is the latest
    row. It shows "Actualizado el 1/12/2026" and, from 8 days old, "saldo
    desactualizado". Without a balance the summary shows only each week's neto.
-9. **Excel export through `github.com/xuri/excelize/v2`** (BSD-3, pure Go). Two
-   sheets: the list with the filters applied, and the summary by week and by month,
-   pesos and dólares apart. Same rows as the screen, built from the same store call.
+9. **Excel export through `github.com/xuri/excelize/v2`** (BSD-3, pure Go). Built as
+   three sheets: Detalle (the list with the filters applied, its totals), Por semana and
+   Por mes (the summary, pesos and dólares apart); amounts are numbers, dates are dates. Same rows as the screen, built from the same store call.
 
 ## The view
 
@@ -88,7 +88,7 @@ the line, as it already does there.
 | F1 ✅ | Retenciones split and amounts from facturas | parser, migration + backfill, receivable total from its factura, tests on sample XMLs with ISR and IVA retenidos |
 | F2 ✅ | The list | `ListCashFlow`, page, filters, Vencido group, O.C.-sin-factura notice |
 | F3 ✅ | Summary and bank balance | weekly/monthly tables, `bank_balances` with history, projection, stale mark |
-| F4 | Excel export | excelize, two sheets, same filters |
+| F4 ✅ | Excel export | excelize, two sheets, same filters |
 
 Each slice ships on its own; F1 also fixes Cuentas por cobrar, which today shows the
 quote's total.

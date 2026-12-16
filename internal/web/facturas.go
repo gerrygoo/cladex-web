@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -79,23 +80,50 @@ func (f *Facturas) CuentasPorCobrar(w http.ResponseWriter, r *http.Request) {
 }
 
 // FlujoDeEfectivo handles GET /flujo-de-efectivo (#95, admins): the cuentas por cobrar
-// and por pagar in one list, filtered per the query. Its days are Mexico City's, like the
-// cuentas por cobrar's states.
+// and por pagar in one list, filtered per the query, and their summary.
 func (f *Facturas) FlujoDeEfectivo(w http.ResponseWriter, r *http.Request) {
+	page, ok := f.cashFlowPage(w, r)
+	if !ok {
+		return
+	}
+	user, _ := UserFromContext(r.Context())
+	views.CashFlowListPage(page, navUserView(user)).Render(r.Context(), w)
+}
+
+// FlujoDeEfectivoExcel handles GET /flujo-de-efectivo/excel (#95, admins): the same page,
+// with the same filters, as an Excel workbook to download.
+func (f *Facturas) FlujoDeEfectivoExcel(w http.ResponseWriter, r *http.Request) {
+	page, ok := f.cashFlowPage(w, r)
+	if !ok {
+		return
+	}
+	var buf bytes.Buffer
+	if err := views.WriteCashFlowExcel(&buf, page); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": views.CashFlowExcelName(page.Today)}))
+	w.Write(buf.Bytes())
+}
+
+// cashFlowPage builds the flujo de efectivo for the request's filters. Its days are
+// Mexico City's, like the cuentas por cobrar's states. On an error it has written the
+// response.
+func (f *Facturas) cashFlowPage(w http.ResponseWriter, r *http.Request) (views.CashFlowPage, bool) {
 	ctx := r.Context()
 	day := time.Now().In(store.MexicoCity()).Format("2006-01-02")
 	cf, err := f.store.CashFlow(ctx, day)
 	if err != nil {
 		serverError(w, r, err)
-		return
+		return views.CashFlowPage{}, false
 	}
 	balances, err := f.store.BankBalances(ctx)
 	if err != nil {
 		serverError(w, r, err)
-		return
+		return views.CashFlowPage{}, false
 	}
-	user, _ := UserFromContext(ctx)
-	views.CashFlowListPage(views.NewCashFlowPage(cf, day, r.URL.Query(), balances), navUserView(user)).Render(ctx, w)
+	return views.NewCashFlowPage(cf, day, r.URL.Query(), balances), true
 }
 
 // SaldoEnBancos handles POST /flujo-de-efectivo/saldo (#95, admins): the saldo en bancos

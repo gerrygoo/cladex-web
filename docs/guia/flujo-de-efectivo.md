@@ -79,3 +79,16 @@ lista completa.
 Abajo del detalle hay, por moneda, lo **por cobrar**, lo **por pagar** y el **neto** (lo por cobrar
 menos lo por pagar) de las líneas que se ven. Pesos y dólares van **por separado**: la app no
 convierte; si necesitas todo en pesos, haz la conversión por fuera.
+
+## Exportar a Excel
+
+**Exportar a Excel**, debajo de los filtros, descarga un archivo con lo mismo que ves en
+pantalla, con los filtros aplicados. Sirve, por ejemplo, para mandárselo al contador como
+evidencia. Trae tres hojas:
+
+- **Detalle**: una línea por cuenta, primero lo vencido, con los totales por moneda.
+- **Por semana** y **Por mes**: el resumen, separado en pesos y en dólares, con el saldo al
+  cierre si capturaste el saldo en bancos.
+
+Los montos son números y las fechas son fechas, así que en Excel se pueden sumar, filtrar y
+ordenar. Arriba de cada hoja dice la fecha del día y los filtros que se usaron.
