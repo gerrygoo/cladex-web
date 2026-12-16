@@ -50,6 +50,7 @@ const (
 	HelpMateriales     HelpTopic = "/ayuda/administracion#materiales"
 	HelpUsuarios       HelpTopic = "/ayuda/administracion#cambiar-el-rol-de-un-usuario"
 	HelpUnidades       HelpTopic = "/ayuda/administracion#unidades"
+	HelpDiasInhabiles  HelpTopic = "/ayuda/administracion#días-inhábiles"
 	HelpFamilias       HelpTopic = "/ayuda/administracion#familias-y-tipos-de-cotización"
 	HelpFamiliaEditar  HelpTopic = "/ayuda/administracion#editar-una-familia"
 	HelpTipoNuevo      HelpTopic = "/ayuda/administracion#crear-un-tipo-de-cotización"
@@ -103,6 +104,7 @@ var HelpTopics = map[HelpTopic]bool{
 	HelpMateriales:            true,
 	HelpUsuarios:              true,
 	HelpUnidades:              true,
+	HelpDiasInhabiles:         true,
 	HelpFamilias:              true,
 	HelpFamiliaEditar:         true,
 	HelpTipoNuevo:             true,

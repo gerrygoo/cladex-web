@@ -68,6 +68,7 @@ func NewMux(build Build, staticFS fs.FS, guide *guia.Guide, db *store.Store, coo
 	settings.facturacion = build.Facturacion
 	settings.notificaciones = build.Notificaciones
 	units := NewUnits(db)
+	calendario := NewCalendario(db)
 	familias := NewFamilias(db)
 	tipos := NewTipos(db)
 	leads := NewLeads(db)
@@ -276,6 +277,8 @@ func NewMux(build Build, staticFS fs.FS, guide *guia.Guide, db *store.Store, coo
 	mux.Handle("POST /ajustes/notificaciones/{id}/reintentar", admin(notificaciones.Reintentar))
 	mux.Handle("POST /ajustes/notificaciones/{id}/cancelar", admin(notificaciones.Cancelar))
 
+	mux.Handle("GET /dias-inhabiles", admin(calendario.Page))
+	mux.Handle("POST /dias-inhabiles", admin(calendario.Cambiar))
 	mux.Handle("GET /unidades", admin(units.List))
 	mux.Handle("POST /unidades", admin(units.Create))
 	mux.Handle("POST /unidades/{id}/sat", admin(units.SetSAT))

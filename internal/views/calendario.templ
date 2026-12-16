@@ -1,0 +1,157 @@
+package views
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/gerrygoo/cladex-web/internal/store"
+)
+
+// Calendario is /dias-inhabiles (#100 C): Year's días inhábiles and what an admin changed.
+type Calendario struct {
+	Year    int
+	Days    []store.CalendarDay
+	Form    CalendarioForm
+	Success string
+}
+
+// CalendarioForm refills what was posted after a refusal: the add form when NonWorking
+// and Day isn't one of the listed ones, else that day's row.
+type CalendarioForm struct {
+	Day        string
+	Reason     string
+	NonWorking bool
+	Error      string
+}
+
+// onRow says whether the form's error belongs to day's row rather than the add form.
+func (f CalendarioForm) onRow(d store.CalendarDay) bool {
+	return f.Error != "" && f.Day == d.Day && f.NonWorking != d.NonWorking()
+}
+
+func (c Calendario) addError() string {
+	for _, d := range c.Days {
+		if c.Form.onRow(d) {
+			return ""
+		}
+	}
+	if !c.Form.NonWorking {
+		return ""
+	}
+	return c.Form.Error
+}
+
+// weekdayDateText is a day as "lunes 04/01/2027".
+func weekdayDateText(day string) string {
+	t, err := time.Parse("2006-01-02", day)
+	if err != nil {
+		return day
+	}
+	names := []string{"domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"}
+	return names[t.Weekday()] + " " + t.Format("02/01/2006")
+}
+
+func calendarioYearPath(year int) string {
+	return "/dias-inhabiles?anio=" + strconv.Itoa(year)
+}
+
+templ CalendarioPage(c Calendario, user *NavUser) {
+	@Layout("Días inhábiles "+strconv.Itoa(c.Year), user) {
+		<div class="page-title">
+			<h1>Días inhábiles { strconv.Itoa(c.Year) }</h1>
+			@HelpLink(HelpDiasInhabiles)
+		</div>
+		@Flash(c.Success)
+		<p>Un día hábil es de lunes a viernes, sin los días de esta lista. Cuentan para el tiempo de entrega de las órdenes de compra al proveedor, su atraso y los avisos de fin de mes.</p>
+		<nav class="pager" aria-label="Año">
+			<a href={ templ.URL(calendarioYearPath(c.Year - 1)) }>« { strconv.Itoa(c.Year - 1) }</a>
+			<a href={ templ.URL(calendarioYearPath(c.Year + 1)) }>{ strconv.Itoa(c.Year + 1) } »</a>
+		</nav>
+		<div class="table-scroll">
+			<table>
+				<thead>
+					<tr>
+						<th scope="col">Fecha</th>
+						<th scope="col">Motivo</th>
+						<th scope="col">Estado</th>
+						<th scope="col"><span class="visually-hidden">Acciones</span></th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, d := range c.Days {
+						<tr class={ templ.KV("excluded", !d.NonWorking()) }>
+							<td>{ weekdayDateText(d.Day) }</td>
+							<td>
+								if d.Official {
+									{ d.Name } <small class="hint">(oficial)</small>
+								}
+								if d.Change != nil {
+									if d.Official {
+										<br/>
+									}
+									{ d.Change.Reason } <small class="hint">({ d.Change.UserName })</small>
+								}
+							</td>
+							<td>
+								if d.NonWorking() {
+									Inhábil
+								} else {
+									Hábil
+								}
+							</td>
+							<td>
+								<form method="post" action="/dias-inhabiles" class="inline-form">
+									<input type="hidden" name="fecha" value={ d.Day }/>
+									if d.NonWorking() {
+										<input type="hidden" name="inhabil" value="0"/>
+									} else {
+										<input type="hidden" name="inhabil" value="1"/>
+									}
+									<input
+										type="text"
+										name="motivo"
+										size="18"
+										maxlength={ strconv.Itoa(store.MaxCalendarReason) }
+										placeholder="Motivo"
+										aria-label={ "Motivo para cambiar el " + weekdayDateText(d.Day) }
+										if c.Form.onRow(d) {
+											value={ c.Form.Reason }
+											aria-invalid="true"
+										}
+										required
+									/>
+									<button type="submit">
+										if d.NonWorking() {
+											Hacer hábil
+										} else {
+											Hacer inhábil
+										}
+										<span class="visually-hidden">{ " el " + weekdayDateText(d.Day) }</span>
+									</button>
+								</form>
+								if c.Form.onRow(d) {
+									<p class="error">{ c.Form.Error }</p>
+								}
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		<h2 id="agregar-dia">Agregar un día inhábil</h2>
+		<p class="hint">Un puente, vacaciones o un día de elecciones. Queda en el historial de cambios con quién lo agregó.</p>
+		@FormError(c.addError())
+		<form method="post" action="/dias-inhabiles">
+			<input type="hidden" name="inhabil" value="1"/>
+			<label>
+				Fecha
+				<input type="date" name="fecha" value={ c.Form.Day } required/>
+			</label>
+			<label>
+				Motivo
+				<input type="text" name="motivo" maxlength={ strconv.Itoa(store.MaxCalendarReason) } value={ c.Form.Reason } placeholder="p. ej. Puente del 2 de noviembre" required/>
+			</label>
+			<button type="submit" class="primary">Agregar día inhábil</button>
+		</form>
+	}
+}

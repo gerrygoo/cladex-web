@@ -260,6 +260,37 @@ lista es la **clave de unidad SAT** de cada una (p. ej. `MTR`), que tiene que ex
 el catálogo del SAT. La usan las facturas de los productos que aún no tienen su propia
 [clave de unidad](productos.md#datos-para-facturar-sat).
 
+## Días inhábiles
+
+Un **día hábil** es de lunes a viernes, sin los días inhábiles de este calendario.
+Cuentan para el tiempo de entrega de las órdenes de compra al proveedor, su atraso y los
+avisos de fin de mes.
+
+En el menú **Catálogos**, elige **Días inhábiles**. Se abre el año actual; cambia de año
+con las flechas. La lista ya trae los **días de descanso obligatorio oficiales** (Ley
+Federal del Trabajo): 1 de enero, primer lunes de febrero, tercer lunes de marzo, 1 de
+mayo, 16 de septiembre, 1 de octubre cada seis años (cambio de presidente, p. ej. 2030),
+tercer lunes de noviembre y 25 de diciembre. Los que caen en sábado o domingo no
+aparecen, porque no cambian nada.
+
+**Agregar un día inhábil** (un puente, vacaciones, un día de elecciones):
+
+1. En **Agregar un día inhábil**, elige la **Fecha** y escribe el **Motivo**.
+2. Haz clic en **Agregar día inhábil**.
+
+**Hacer hábil un día de la lista** (p. ej. si un día oficial sí se trabaja): en su fila
+escribe el **Motivo** y haz clic en **Hacer hábil**. Queda en la lista como *Hábil*; con
+**Hacer inhábil** (y un motivo) vuelve a ser inhábil. Un día que agregaste se quita de
+la lista al hacerlo hábil.
+
+Cada cambio queda en el historial de cambios con quién lo hizo y cuándo.
+
+| Mensaje | Qué hacer |
+|---|---|
+| *Escribe el motivo.* | Escribe por qué cambia el día. |
+| *Ese día es sábado o domingo: nunca es día hábil.* | No hace falta agregarlo. |
+| *Ese día ya es inhábil.* | Ya está en la lista. |
+
 ## Familias y tipos de cotización
 
 Una [[familia]] es una línea de producto del catálogo (CCA, CCS & AC, ABASTILUM…): cada

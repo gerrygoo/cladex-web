@@ -84,6 +84,8 @@ var StagingTables = map[string]StagingRule{
 	"notification_events": StagingEmpty,
 	"aviso_rounds":        StagingEmpty,
 	"user_prefs":          StagingEmpty,
+	// Staging starts from the official días inhábiles; its admins add their own (#100).
+	"non_working_days": StagingEmpty,
 
 	"schema_migrations": StagingSkip,
 }
