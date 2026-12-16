@@ -121,6 +121,8 @@ var appRoutes = []route{
 	{"GET", "/gastos", false},
 	{"POST", "/gastos", false},
 	{"GET", "/gastos/1/xml", false},
+	{"POST", "/gastos/intentos/1/subir", false},
+	{"POST", "/gastos/intentos/1/cancelar", false},
 	{"GET", "/flujo-de-efectivo/excel", true},
 	{"POST", "/flujo-de-efectivo/saldo", true},
 	{"POST", "/proyectos/QA0001/ordenes-de-compra/1/cuenta/condiciones", true},

@@ -64,7 +64,7 @@ func NewMux(build Build, staticFS fs.FS, guide *guia.Guide, db *store.Store, coo
 	purchaseOrders.watermark = build.Env.Watermark()
 	facturas := NewFacturas(db, fact, logger)
 	users := NewUsers(db)
-	gastos := NewGastos(db)
+	gastos := NewGastos(db, fact)
 	settings := NewSettings(db)
 	settings.facturacion = build.Facturacion
 	settings.notificaciones = build.Notificaciones
@@ -218,6 +218,8 @@ func NewMux(build Build, staticFS fs.FS, guide *guia.Guide, db *store.Store, coo
 	mux.Handle("GET /gastos", authed(gastos.List))
 	mux.Handle("POST /gastos", authed(gastos.Subir))
 	mux.Handle("GET /gastos/{id}/{tipo}", authed(gastos.Archivo))
+	mux.Handle("POST /gastos/intentos/{id}/subir", authed(gastos.SubirIntento))
+	mux.Handle("POST /gastos/intentos/{id}/cancelar", authed(gastos.CancelarIntento))
 	// Flujo de efectivo (#95): both cuentas in one list, admins only.
 	mux.Handle("GET /flujo-de-efectivo", admin(facturas.FlujoDeEfectivo))
 	mux.Handle("GET /flujo-de-efectivo/excel", admin(facturas.FlujoDeEfectivoExcel))

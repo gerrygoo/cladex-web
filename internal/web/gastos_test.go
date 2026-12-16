@@ -14,7 +14,7 @@ func gastoTestXML(uuid, fecha string) string {
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="4.0" Serie="G" Folio="901" Fecha="` + fecha + `T08:00:00" FormaPago="28" SubTotal="500.00" Moneda="MXN" Total="580.00" TipoDeComprobante="I" Exportacion="01" MetodoPago="PUE" LugarExpedicion="76000" Sello="a" NoCertificado="1">
   <cfdi:Emisor Rfc="GAS010101AB1" Nombre="GASOLINERA QRO" RegimenFiscal="601"/>
-  <cfdi:Receptor Rfc="CLA010101AB1" Nombre="CLADEX" DomicilioFiscalReceptor="64000" RegimenFiscalReceptor="601" UsoCFDI="G03"/>
+  <cfdi:Receptor Rfc="CLA260326Q19" Nombre="CLADEX" DomicilioFiscalReceptor="52930" RegimenFiscalReceptor="601" UsoCFDI="G03"/>
   <cfdi:Conceptos><cfdi:Concepto ClaveProdServ="15101514" Cantidad="20" ClaveUnidad="LTR" Descripcion="Gasolina Magna" ValorUnitario="25.00" Importe="500.00"/></cfdi:Conceptos>
   <cfdi:Impuestos TotalImpuestosTrasladados="80.00"/>
   <cfdi:Complemento><tfd:TimbreFiscalDigital Version="1.1" UUID="` + uuid + `" FechaTimbrado="` + fecha + `T08:01:00" RfcProvCertif="SPR190613I52" SelloCFD="a" NoCertificadoSAT="1" SelloSAT="b"/></cfdi:Complemento>
@@ -25,7 +25,7 @@ func gastoTestXML(uuid, fecha string) string {
 // on the page with the form as sent. Backs docs/guia/gastos.md.
 func TestGastos(t *testing.T) {
 	a := newTestAuth(t)
-	g := NewGastos(a.store)
+	g := NewGastos(a.store, nil)
 	vendedor := createTestUser(t, a, "emilio", "vendedor", "hunter2")
 	today := store.MexicoCityToday()
 	xml := gastoTestXML("ffffffff-1111-2222-3333-444444444444", today)
@@ -47,10 +47,10 @@ func TestGastos(t *testing.T) {
 
 	rec = upload(map[string]string{"categoria": "gasolina", "pagado_con": "debito_personal", "comentario": "Visita a Copperclad"},
 		map[string][2]string{"xml": {"magna.xml", xml}, "pdf": {"magna.pdf", "%PDF-1.4 x"}})
-	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/gastos?mes="+today[:7]+"&guardado=1#g-") {
+	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/gastos?mes="+today[:7]+"&guardado=") {
 		t.Fatalf("upload = %d %s %s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
 	}
-	list := doForm(t, a, vendedor, g.List, "GET", "/gastos?guardado=1", nil, nil, false).Body.String()
+	list := doForm(t, a, vendedor, g.List, "GET", pathOf(rec), nil, nil, false).Body.String()
 	for _, want := range []string{"Gasto guardado.", "GASOLINERA QRO", "Gasolina Magna", "$580.00 MXN", "Tarjeta de débito personal",
 		"Pendiente de aprobación", "Visita a Copperclad", `/gastos/`, `/xml?descargar=1"`, `/pdf"`} {
 		if !strings.Contains(list, want) {
@@ -94,4 +94,90 @@ func TestGastos(t *testing.T) {
 		!strings.Contains(body, "Este mes ya cerró") || !strings.Contains(body, "Enero 2020") {
 		t.Error("the approver's gasto isn't approved, or the month isn't shown closed")
 	}
+}
+
+// #96 §3 on the page: a refused factura says why and creates the pendiente; a uso de
+// CFDI other than G03 asks first, then is uploaded anyway or cancelled; a forma de pago
+// that doesn't match and cash over $2,000 warn loudly once saved.
+func TestGastosValidacion(t *testing.T) {
+	a := newTestAuth(t)
+	g := NewGastos(a.store, nil)
+	vendedor := createTestUser(t, a, "emilio", "vendedor", "hunter2")
+	today := store.MexicoCityToday()
+	xmlWith := func(uuid, old, nuevo string) string {
+		return strings.Replace(gastoTestXML(uuid, today), old, nuevo, 1)
+	}
+	upload := func(xml, pagadoCon string) *httptest.ResponseRecorder {
+		t.Helper()
+		return postMultipart(t, a, vendedor, g.Subir, "/gastos", nil, map[string]string{"categoria": "gasolina", "pagado_con": pagadoCon},
+			map[string][2]string{"xml": {"f.xml", xml}})
+	}
+
+	// PPD: refused, with the reason and the pendiente.
+	rec := upload(xmlWith("10000000-0000-0000-0000-000000000001", `MetodoPago="PUE"`, `MetodoPago="PPD"`), "debito_personal")
+	if body := rec.Body.String(); rec.Code != http.StatusBadRequest || !strings.Contains(body, "Viene en PPD; debe ser PUE.") ||
+		!strings.Contains(body, "Pedir refacturación") {
+		t.Errorf("PPD = %d", rec.Code)
+	}
+	if open, _ := a.store.OpenPendientes(t.Context(), vendedor); len(open) != 1 || open[0].Priority != store.PriorityMuyAlta {
+		t.Errorf("pendientes after PPD: %+v", open)
+	}
+
+	// G01: the question, then "No me permitieron refacturar".
+	rec = upload(xmlWith("10000000-0000-0000-0000-000000000002", `UsoCFDI="G03"`, `UsoCFDI="G01"`), "debito_personal")
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, "¿Estás seguro de que quieres subir la factura así?") ||
+		!strings.Contains(body, "El uso de CFDI es G01; debe ser G03.") {
+		t.Fatalf("G01 = %d", rec.Code)
+	}
+	i := strings.Index(body, "/gastos/intentos/")
+	intento := body[i+len("/gastos/intentos/") : i+len("/gastos/intentos/")+strings.Index(body[i+len("/gastos/intentos/"):], "/")]
+	rec = doForm(t, a, vendedor, g.SubirIntento, "POST", "/gastos/intentos/x/subir", map[string]string{"id": intento}, nil, false)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("subir intento = %d %s", rec.Code, rec.Body.String())
+	}
+	if body := doForm(t, a, vendedor, g.List, "GET", pathOf(rec), nil, nil, false).Body.String(); !strings.Contains(body, "No me permitieron refacturar") {
+		t.Error("the gasto isn't marked No me permitieron refacturar")
+	}
+	if rec := doForm(t, a, vendedor, g.SubirIntento, "POST", "/gastos/intentos/x/subir", map[string]string{"id": intento}, nil, false); rec.Code != http.StatusConflict {
+		t.Errorf("twice = %d", rec.Code)
+	}
+	// … or cancelled into a pendiente.
+	rec = upload(xmlWith("10000000-0000-0000-0000-000000000003", `UsoCFDI="G03"`, `UsoCFDI="G01"`), "debito_personal")
+	body = rec.Body.String()
+	i = strings.Index(body, "/gastos/intentos/")
+	intento = body[i+len("/gastos/intentos/") : i+len("/gastos/intentos/")+strings.Index(body[i+len("/gastos/intentos/"):], "/")]
+	other := createTestUser(t, a, "rodolfo", "vendedor", "hunter2")
+	if rec := doForm(t, a, other, g.CancelarIntento, "POST", "/gastos/intentos/x/cancelar", map[string]string{"id": intento}, nil, false); rec.Code != http.StatusConflict {
+		t.Errorf("someone else's intento = %d", rec.Code)
+	}
+	rec = doForm(t, a, vendedor, g.CancelarIntento, "POST", "/gastos/intentos/x/cancelar", map[string]string{"id": intento}, nil, false)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/gastos?refacturacion=1" {
+		t.Errorf("cancelar = %d %s", rec.Code, rec.Header().Get("Location"))
+	}
+
+	// Paid with débito, the factura says crédito, in cash over $2,000 by the answer: saved, loud.
+	rec = upload(xmlWith("10000000-0000-0000-0000-000000000004", `FormaPago="28"`, `FormaPago="04"`), "debito_personal")
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("forma mismatch = %d %s", rec.Code, rec.Body.String())
+	}
+	body = doForm(t, a, vendedor, g.List, "GET", pathOf(rec), nil, nil, false).Body.String()
+	for _, want := range []string{"Gasto guardado.", "Revisa el gasto de GASOLINERA QRO", "La factura dice tarjeta de crédito; pagaste con tarjeta de débito personal.",
+		"Refacturación pendiente"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("forma mismatch: missing %q", want)
+		}
+	}
+	big := strings.NewReplacer(`FormaPago="28"`, `FormaPago="01"`, `Total="580.00"`, `Total="9000.00"`).Replace(gastoTestXML("10000000-0000-0000-0000-000000000005", today))
+	rec = postMultipart(t, a, vendedor, g.Subir, "/gastos", nil, map[string]string{"categoria": "hospedaje", "pagado_con": "efectivo"},
+		map[string][2]string{"xml": {"f.xml", big}})
+	if body := doForm(t, a, vendedor, g.List, "GET", pathOf(rec), nil, nil, false).Body.String(); !strings.Contains(body, "Posiblemente no deducible") {
+		t.Error("$9,000 in cash doesn't warn")
+	}
+}
+
+// pathOf is the redirect's target as a browser requests it: without the fragment.
+func pathOf(rec *httptest.ResponseRecorder) string {
+	loc, _, _ := strings.Cut(rec.Header().Get("Location"), "#")
+	return loc
 }

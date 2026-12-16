@@ -26,6 +26,43 @@ está en la app como factura a un cliente o de un proveedor.
 Si algo está mal, la página lo dice arriba y conserva lo que elegiste; solo vuelve a elegir
 los archivos.
 
+## Revisiones al subir la factura
+
+En cuanto subes el XML, la app lo revisa y te explica qué está mal y por qué.
+
+- **Datos de CLADEX incorrectos → no se puede subir.** Si el RFC, la razón social, el código
+  postal o el régimen fiscal de CLADEX vienen mal en la factura, no se guarda.
+- **Factura en PPD → no se puede subir.** Los gastos ya están pagados, así que siempre deben
+  venir en **PUE**.
+- **Uso de CFDI distinto de G03 → se pide confirmación:** *"¿Estás seguro de que quieres
+  subir la factura así?"*. Elige **Cancelar y pedir refacturación**, o **Subirla de todas
+  formas: No me permitieron refacturar**. En ese caso el gasto queda marcado así. No tienes
+  que volver a elegir los archivos.
+- **Forma de pago distinta de lo que contestaste** (por ejemplo, pagaste con débito y la
+  factura dice crédito) → el gasto **se guarda**, con un aviso y una refacturación
+  pendiente. Se compara por tipo: efectivo (01), transferencia (03), tarjeta de débito (28)
+  y tarjeta de crédito (04).
+- **Efectivo de $2,000 o más** → aviso de **posiblemente no deducible**: los pagos de más
+  de $2,000 deben hacerse con transferencia, cheque o tarjeta. No impide guardarlo.
+  Una caseta en efectivo por menos de $2,000 pasa sin aviso.
+- **Ante el SAT:** una factura **cancelada** no se puede subir. Si el emisor está en la
+  **lista negra del SAT (EFOS)**, el gasto se guarda con un aviso.
+- No se puede subir dos veces la misma factura.
+
+Las reglas finales de deducibilidad se confirman con el contador.
+
+### Pedir refacturación
+
+Cuando la factura no se puede subir, cuando cancelas por el uso de CFDI, o cuando la forma
+de pago no coincide, se te crea en [Mis pendientes](dashboard.md) un pendiente con
+prioridad **muy alta**: **Pedir refacturación**, con el emisor, la fecha, el monto y la
+razón exacta. Por ejemplo: *"Viene en PPD; debe ser PUE."* o *"El código postal de CLADEX
+viene mal"*.
+
+El pendiente **se completa solo** cuando subes la factura correcta: la que sustituye a la
+anterior (la factura nueva la menciona), o una del mismo emisor por el mismo total. Si la
+anterior ya estaba guardada, la nueva la **reemplaza**.
+
 ## Aprobación
 
 Un gasto queda **Pendiente de aprobación** hasta que alguien con el [permiso para aprobar

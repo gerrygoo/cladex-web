@@ -15,10 +15,35 @@ templ GastosListPage(p GastosPage, user *NavUser) {
 			@HelpLink(HelpGastos)
 		</div>
 		<p>Los gastos de operación de CLADEX (gasolina, comidas, casetas, hospedaje…) con su factura. Todo se toma del XML: solo eliges la categoría y cómo pagaste.</p>
-		if p.Saved {
+		if p.Saved != nil {
 			@Flash("Gasto guardado.")
+			if w := GastoWarnings(*p.Saved); len(w) > 0 {
+				<div class="notice warning" role="alert">
+					<p><strong>{ "Revisa el gasto de " + p.Saved.EmisorNombre + ":" }</strong></p>
+					<ul>
+						for _, m := range w {
+							<li>{ m }</li>
+						}
+					</ul>
+				</div>
+			}
+		}
+		if p.Refacturacion {
+			@Flash("Se te creó el pendiente urgente «Pedir refacturación» en Mis pendientes. Cuando subas la factura corregida, se completa solo.")
 		}
 		@FormError(p.Error)
+		if c := p.Confirm; c != nil {
+			<div class="notice warning" role="alert" id="confirmar-uso">
+				<p><strong>¿Estás seguro de que quieres subir la factura así?</strong></p>
+				<p>{ c.Motivo + " (G03 – Gastos en general)." }</p>
+				<form method="post" action={ templ.URL("/gastos/intentos/" + strconv.FormatInt(c.IntentoID, 10) + "/cancelar") } class="inline-form">
+					<button type="submit">Cancelar y pedir refacturación</button>
+				</form>
+				<form method="post" action={ templ.URL("/gastos/intentos/" + strconv.FormatInt(c.IntentoID, 10) + "/subir") } class="inline-form">
+					<button type="submit">Subirla de todas formas: No me permitieron refacturar</button>
+				</form>
+			</div>
+		}
 		<details open?={ p.Error != "" } id="subir-gasto">
 			<summary>Subir un gasto</summary>
 			<form method="post" action="/gastos" enctype="multipart/form-data" class="stage-form">
@@ -107,7 +132,25 @@ templ GastosListPage(p GastosPage, user *NavUser) {
 								<td class="num">{ g.IVA.String() }</td>
 								<td class="num">{ payableAmount(g.Total, g.Moneda) }</td>
 								<td>{ store.GastoPagoLabels[g.PagadoCon] }</td>
-								<td>{ store.GastoStatusLabels[g.Status] }</td>
+								<td>
+									{ store.GastoStatusLabels[g.Status] }
+									if g.Refacturacion != "" {
+										<br/>
+										<strong class="overdue">Refacturación pendiente</strong>
+									}
+									if g.SinRefacturar {
+										<br/>
+										<small>No me permitieron refacturar</small>
+									}
+									if g.PossiblyNotDeductible() {
+										<br/>
+										<small>Posiblemente no deducible</small>
+									}
+									if g.EFOS.Risky() {
+										<br/>
+										<strong class="overdue">Emisor en lista negra (EFOS)</strong>
+									}
+								</td>
 								<td>{ g.Comentario }</td>
 								<td>
 									<a href={ templ.URL(gastoPath(g.ID, "xml") + "?descargar=1") }>XML<span class="visually-hidden">{ " del gasto de " + g.EmisorNombre }</span></a>

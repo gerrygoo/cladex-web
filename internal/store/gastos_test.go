@@ -11,7 +11,7 @@ func gastoXML(uuid, fecha, metodo, forma, uso string) string {
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="4.0" Serie="G" Folio="901" Fecha="` + fecha + `T08:00:00" FormaPago="` + forma + `" SubTotal="500.00" Moneda="MXN" Total="580.00" TipoDeComprobante="I" Exportacion="01" MetodoPago="` + metodo + `" LugarExpedicion="76000" Sello="a" NoCertificado="1">
   <cfdi:Emisor Rfc="gas010101ab1" Nombre="GASOLINERA QRO" RegimenFiscal="601"/>
-  <cfdi:Receptor Rfc="CLA010101AB1" Nombre="CLADEX" DomicilioFiscalReceptor="64000" RegimenFiscalReceptor="601" UsoCFDI="` + uso + `"/>
+  <cfdi:Receptor Rfc="CLA260326Q19" Nombre="CLADEX" DomicilioFiscalReceptor="52930" RegimenFiscalReceptor="601" UsoCFDI="` + uso + `"/>
   <cfdi:Conceptos>
     <cfdi:Concepto ClaveProdServ="15101514" Cantidad="20" ClaveUnidad="LTR" Descripcion="Gasolina Magna" ValorUnitario="25.00" Importe="500.00"/>
   </cfdi:Conceptos>

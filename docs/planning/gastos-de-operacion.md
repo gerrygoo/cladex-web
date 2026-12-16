@@ -1,6 +1,6 @@
 # Gastos de operación
 
-Design for #96, started 2026-12-15; G1 (the permission) built and deployed; G2 (upload) built, held back until G3 so unvalidated facturas never reach production. Cladex's operating
+Design for #96, started 2026-12-15; G1 (the permission) built and deployed; G2 (upload) and G3 (validation) built. Cladex's operating
 expenses (gasolina, alimentos, casetas, hospedaje, otros) uploaded with their CFDI XML,
 validated on upload, approved, reembolsados and closed by month, and fed into the flujo
 de efectivo (#95, [flujo-de-efectivo.md](flujo-de-efectivo.md)) as Gastos de operación,
@@ -27,7 +27,13 @@ apart from the costo de venta (cuentas por pagar, #94).
    and c when cancelled save nothing as a gasto; each attempt is a row with its reason,
    and the "Pedir refacturación" pendiente (priority muy alta, Mis pendientes #72)
    points at it, completing itself when the corrected XML is uploaded. (Agreed.)
-5. Cladex's RFC, razón social, código postal and régimen fiscal for check a come from
+5. **"Pedir refacturación" completes itself** when the uploader saves a factura whose
+   CfdiRelacionados name the attempt's, or from the same emisor for the same total; a
+   gasto saved with the attempt (d) is then replaced (replaced_by) and leaves the list.
+   (Agreed 2026-12-15.)
+6. **The G03 question keeps the upload** as an intento por_confirmar, so "Subirla de todas
+   formas" and "Cancelar y pedir refacturación" need no files again. (Agreed.)
+7. Cladex's RFC, razón social, código postal and régimen fiscal for check a come from
    the emisor configuration facturación already has.
 
 ## Slices
@@ -36,7 +42,7 @@ apart from the costo de venta (cuentas por pagar, #94).
 |---|---|
 | G1 ✅ | The gastos permission on Usuarios |
 | G2 ✅ | Upload a gasto: XML parsed, category, "¿Cómo pagaste?", comment; duplicates refused |
-| G3 | Validation (a–d, f) and the "Pedir refacturación" pendiente |
+| G3 ✅ | Validation (a–d, f) and the "Pedir refacturación" pendiente |
 | G4 | Approval and reembolsos |
 | G5 | Monthly table, filters, totals; month close and its reminder; history |
 | G6 | Gastos de operación in the flujo de efectivo |
