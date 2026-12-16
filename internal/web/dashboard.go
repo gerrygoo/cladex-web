@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -37,6 +38,7 @@ var announcements = map[string]string{
 	"reabierto":  "Pendiente reabierto.",
 	"ocultos":    "Pendientes completados ocultos.",
 	"visibles":   "Pendientes completados visibles.",
+	"descartado": "Aviso de lista negra descartado.",
 }
 
 // orden is the list's priority order: "asc" or the default "desc".
@@ -96,13 +98,25 @@ func (d *Dashboard) render(w http.ResponseWriter, r *http.Request, m views.MisPe
 		return
 	}
 	todayMX, _ := time.Parse("2006-01-02", m.Today)
+	isAdmin := user.Role == store.RoleAdmin
 	for _, rc := range overdue {
 		due, err := time.Parse("2006-01-02", rc.States.DueOn)
 		late := int(todayMX.Sub(due).Hours() / 24)
-		if rc.UserID != user.ID || err != nil || late < 1 {
+		// An admin's operations row already has the cobro.
+		if isAdmin || rc.UserID != user.ID || err != nil || late < 1 {
 			continue
 		}
 		m.Items = append(m.Items, views.PendienteItem{Cobro: &views.CobroVencido{Receivable: rc, DaysLate: late}})
+	}
+	if isAdmin {
+		rows, err := d.opsRows(ctx, todayMX)
+		if err != nil {
+			serverError(w, r, err)
+			return
+		}
+		for i := range rows {
+			m.Items = append(m.Items, views.PendienteItem{Ops: &rows[i]})
+		}
 	}
 	done, err := d.store.CompletedPendientes(ctx, user.ID, time.Time{})
 	if err != nil {
@@ -128,6 +142,103 @@ func (d *Dashboard) render(w http.ResponseWriter, r *http.Request, m views.MisPe
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	views.MisPendientesPage(m, navUserView(user)).Render(ctx, w)
+}
+
+// opsRows are the operations pendientes (#100 A): one per proyecto en curso (Cerrado ·
+// Ganado included) that still needs something, built from what each one has.
+func (d *Dashboard) opsRows(ctx context.Context, today time.Time) ([]views.OpsRow, error) {
+	projects, err := d.store.ListProjects(ctx, "", "", "", store.Filters{"etapa": {store.StageEnCurso, store.StageCerrado}})
+	if err != nil {
+		return nil, err
+	}
+	receivables, err := d.store.ListReceivables(ctx, "", "", nil)
+	if err != nil {
+		return nil, err
+	}
+	byProject := map[int64]*store.Receivable{}
+	for i := range receivables {
+		byProject[receivables[i].ID] = &receivables[i]
+	}
+	cal, err := d.store.LoadCalendar(ctx, today.Year()-2, today.Year()+1)
+	if err != nil {
+		return nil, err
+	}
+	efos := map[int64]store.EFOSCheck{}
+	var out []views.OpsRow
+	for _, p := range projects {
+		in := views.OpsInput{Project: p, Receivable: byProject[p.ID], Cal: cal, Today: today,
+			Deliveries: map[int64]*store.Delivery{}, SupplierPayments: map[int64][]store.SupplierPayment{},
+			SupplierEFOS: map[int64]store.EFOSCheck{}, SupplierRFC: map[int64]string{}}
+		if in.Orders, err = d.store.ListProjectPurchaseOrders(ctx, p.ID); err != nil {
+			return nil, err
+		}
+		if in.Payables, err = d.store.ProjectPayables(ctx, p.ID); err != nil {
+			return nil, err
+		}
+		for _, o := range in.Orders {
+			if o.Status != store.POConfirmada {
+				continue
+			}
+			if in.Deliveries[o.ID], err = d.store.DeliveryOf(ctx, o); err != nil {
+				return nil, err
+			}
+			if pa, ok := in.Payables[o.ID]; ok {
+				if in.SupplierPayments[pa.ID], err = d.store.SupplierPayments(ctx, pa.ID); err != nil {
+					return nil, err
+				}
+				if o.SupplierID != nil {
+					in.SupplierRFC[*o.SupplierID] = pa.SupplierRFC
+				}
+			}
+			if o.SupplierID != nil {
+				e, ok := efos[*o.SupplierID]
+				if !ok {
+					if e, err = d.store.SupplierEFOS(ctx, *o.SupplierID); err != nil {
+						return nil, err
+					}
+					efos[*o.SupplierID] = e
+				}
+				in.SupplierEFOS[*o.SupplierID] = e
+			}
+		}
+		if in.Payments, err = d.store.ListPayments(ctx, p.ID); err != nil {
+			return nil, err
+		}
+		if in.Dismissed, err = d.store.EFOSDismissals(ctx, p.ID); err != nil {
+			return nil, err
+		}
+		if row := views.BuildOpsRow(in); len(row.Lines) > 0 {
+			out = append(out, row)
+		}
+	}
+	return out, nil
+}
+
+// DescartarListaNegra handles POST /proyectos/{folio}/lista-negra/descartar (admin,
+// #100 A.8): dismisses the proyecto's lista negra line of "rfc" at status "efos" with its
+// "motivo", and goes back to Mis pendientes.
+func (d *Dashboard) DescartarListaNegra(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	user, _ := UserFromContext(ctx)
+	p, err := d.store.ProjectByFolio(ctx, r.PathValue("folio"))
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	if p == nil {
+		http.NotFound(w, r)
+		return
+	}
+	err = d.store.DismissEFOS(ctx, p.ID, r.FormValue("rfc"), r.FormValue("efos"), r.FormValue("motivo"), user.ID)
+	if errors.Is(err, store.ErrEFOSDismissal) {
+		http.Error(w, "escribe el motivo para descartar el aviso", http.StatusBadRequest)
+		return
+	}
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	back(w, r, "descartado")
 }
 
 // back redirects to Mis pendientes in the order the form was in, saying what was done.

@@ -462,3 +462,42 @@ func TestMisPendientesCobroVencido(t *testing.T) {
 		t.Error("paid in full: its cobro should be gone, the other one kept")
 	}
 }
+
+// An admin's Mis pendientes has one row per proyecto en curso with what it still needs
+// (#100 A); a vendedor's doesn't, and a prospecto never has one.
+func TestMisPendientesOperaciones(t *testing.T) {
+	f := newDashboardFixture(t)
+	ctx := context.Background()
+	s := f.a.store
+	ana := createTestUser(t, f.a, "ana", "vendedor", "hunter2")
+	efs := createTestUser(t, f.a, "efs", "admin", "hunter2")
+	emsa, _ := s.CreateCustomer(ctx, store.Customer{Name: "EMSA"})
+	placed := f.prospecto(t, ana, emsa, mxDay(3), 50, 1_000_00)
+	prospecto := f.prospecto(t, ana, emsa, mxDay(3), 50, 1_000_00)
+	p, _ := s.ProjectByFolio(ctx, placed)
+	if err := s.ReceiveOC(ctx, p.ID, efs, store.OC{Number: "4411", Date: mxDay(-2).Format("2006-01-02")}, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	get := func(user int64) string {
+		t.Helper()
+		return doForm(t, f.a, user, f.d.MisPendientes, "GET", "/", nil, nil, false).Body.String()
+	}
+	body := get(efs)
+	assertContains(t, body, `<a href="/proyectos/`+placed+`">`+placed+`</a> · EMSA`,
+		`<a href="/proyectos/`+placed+`#oc-proveedor">Generar y confirmar la orden de compra al proveedor</a>`,
+		`<a href="/proyectos/`+placed+`#facturacion">Timbrar la factura</a>`, "O.C. del "+mxDay(-2).Format("02/01/2006"))
+	if strings.Contains(body, `<a href="/proyectos/`+prospecto+`">`) {
+		t.Error("a prospecto has no operations row")
+	}
+	if strings.Contains(get(ana), "Generar y confirmar la orden de compra") {
+		t.Error("a vendedor doesn't get operations rows")
+	}
+	// Invoiced: Timbrar goes, the cobro (contado) comes.
+	if err := s.RecordInvoice(ctx, p.ID, efs, store.Document{Ref: "F-1", Date: mxDay(-1).Format("2006-01-02")}, "PUE", ""); err != nil {
+		t.Fatal(err)
+	}
+	body = get(efs)
+	if strings.Contains(body, "Timbrar la factura") || !strings.Contains(body, "Cobrar $1,160.00 MXN · de contado") {
+		t.Error("after invoicing: want the cobro instead of Timbrar")
+	}
+}

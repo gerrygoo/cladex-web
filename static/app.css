@@ -1985,3 +1985,20 @@ nav.filter-links {
   gap: 0.25rem 1rem;
   margin-block: 0.5rem;
 }
+
+/* Mis pendientes: an admin's operations row (#100), one line per thing a proyecto needs. */
+.ops-lines {
+  margin: 0.35rem 0 0;
+  padding-left: 1.4rem;
+}
+.ops-lines li {
+  margin: 0.2rem 0;
+}
+.ops-lines small {
+  margin-left: 0.35rem;
+  white-space: nowrap;
+}
+.ops-dismiss summary {
+  cursor: pointer;
+  font-size: 0.875em;
+}

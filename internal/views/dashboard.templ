@@ -36,7 +36,7 @@ templ MisPendientesSection(m MisPendientes) {
 	>
 		<section class="pendientes-list" aria-labelledby="pendientes-titulo">
 			<h2 id="pendientes-titulo" class="visually-hidden">Lista de pendientes</h2>
-			<p class="hint">Los seguimientos vencidos de tus proyectos aparecen solos y se completan solos al comentar el proyecto, ponerle una nueva fecha o cambiarlo de etapa. Los cobros vencidos de tus proyectos aparecen solos y se quitan cuando el cliente paga todo. Tus pendientes libres solo los ves tú.</p>
+			<p class="hint">Los seguimientos vencidos de tus proyectos aparecen solos y se completan solos al comentar el proyecto, ponerle una nueva fecha o cambiarlo de etapa. Los cobros vencidos de tus proyectos aparecen solos y se quitan cuando el cliente paga todo. Los administradores ven además un renglón por proyecto con orden colocada con todo lo que le falta. Tus pendientes libres solo los ves tú.</p>
 			{{ lv := ListView{Base: "/", Sort: "prioridad", Dir: m.Dir} }}
 			<div class="table-scroll">
 				<table class="pendientes-table">
@@ -60,6 +60,8 @@ templ MisPendientesSection(m MisPendientes) {
 								@seguimientoRow(*it.Period)
 							} else if it.Cobro != nil {
 								@cobroVencidoRow(*it.Cobro)
+							} else if it.Ops != nil {
+								@opsRow(*it.Ops)
 							} else {
 								@pendienteRow(*it.Pendiente, m.Dir)
 							}
@@ -139,6 +141,44 @@ templ seguimientoRow(p store.SeguimientoPeriod) {
 		</td>
 		<td>{ dateText(p.Day) }</td>
 		<td>{ daysLateText(p.DaysLate) }</td>
+		<td><small class="hint">Automático</small></td>
+	</tr>
+}
+
+// opsRow is an admin's pendiente for a proyecto en curso (#100 A): everything it still
+// needs, most urgent first, each opening where it is done. A lista negra line can be
+// dismissed with a motivo.
+templ opsRow(r OpsRow) {
+	<tr>
+		<td><span class={ priorityClass(r.Priority()) }>{ priorityText(r.Priority()) }</span></td>
+		<td>
+			<a href={ templ.URL(projectPath(r.Project.Folio)) }>{ store.ProjectLabel(r.Project.Folio, r.Project.Name) }</a>{ " · " + r.Project.CustomerName }
+			<ol class="ops-lines">
+				for _, l := range r.Lines {
+					<li>
+						<a href={ templ.URL(l.Link) }>{ l.Text }</a>
+						<small class={ priorityClass(l.Priority) }>{ priorityText(l.Priority) }</small>
+						if l.Kind == OpsListaNegra {
+							<details class="ops-dismiss">
+								<summary>Descartar</summary>
+								<form method="post" action={ templ.URL(projectPath(r.Project.Folio) + "/lista-negra/descartar") } class="inline-form">
+									<input type="hidden" name="rfc" value={ l.RFC }/>
+									<input type="hidden" name="efos" value={ l.EFOS }/>
+									<input type="text" name="motivo" maxlength="500" required placeholder="p. ej. Revisado con el contador: desvirtuado" aria-label={ "Motivo para descartar el aviso de " + l.RFC }/>
+									<button type="submit">Descartar aviso</button>
+								</form>
+							</details>
+						}
+					</li>
+				}
+			</ol>
+		</td>
+		<td>
+			if r.Project.OC.Date != "" {
+				O.C. del { dateText(r.Project.OC.Date) }
+			}
+		</td>
+		<td>—</td>
 		<td><small class="hint">Automático</small></td>
 	</tr>
 }

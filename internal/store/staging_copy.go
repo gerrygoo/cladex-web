@@ -74,6 +74,7 @@ var StagingTables = map[string]StagingRule{
 	"leads":                 StagingSynthetic,
 	"lead_comments":         StagingSynthetic,
 	"price_lists":           StagingSynthetic,
+	"efos_dismissals":       StagingSynthetic,
 
 	"sessions":            StagingEmpty,
 	"login_attempts":      StagingEmpty,

@@ -151,3 +151,36 @@ func TestCalendar(t *testing.T) {
 		t.Errorf("audit rows = %d, %v; want 4", n, err)
 	}
 }
+
+// TestDismissEFOS: a lista negra line dismissed with a motivo, once, noted in the
+// proyecto's history, keyed by RFC and status.
+func TestDismissEFOS(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	q, user := projectFixture(t, s)
+	project := *q.ProjectID
+	if err := s.DismissEFOS(ctx, project, "ppr010101ab1", EFOSPresunto, " ", user); !errors.Is(err, ErrEFOSDismissal) {
+		t.Errorf("no motivo = %v", err)
+	}
+	if err := s.DismissEFOS(ctx, project, "PPR010101AB1", EFOSDesvirtuado, "x", user); !errors.Is(err, ErrEFOSDismissal) {
+		t.Errorf("a cleared status = %v", err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := s.DismissEFOS(ctx, project, "ppr010101ab1", EFOSPresunto, "Revisado con el contador: desvirtuado", user); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.EFOSDismissals(ctx, project)
+	if err != nil || !got[EFOSDismissalKey("PPR010101AB1", EFOSPresunto)] || got[EFOSDismissalKey("PPR010101AB1", EFOSDefinitivo)] {
+		t.Errorf("dismissals = %v, %v", got, err)
+	}
+	p, _ := s.ProjectByFolio(ctx, "QA0001")
+	if !strings.HasPrefix(p.LastBody, "Se descartó el aviso de lista negra del SAT de PPR010101AB1 (presunto), por Rodolfo.\nMotivo: Revisado con el contador") {
+		t.Errorf("history = %q", p.LastBody)
+	}
+	var n int
+	s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM quote_comments WHERE body LIKE 'Se descartó%'`).Scan(&n)
+	if n != 1 {
+		t.Errorf("history notes = %d, want 1", n)
+	}
+}

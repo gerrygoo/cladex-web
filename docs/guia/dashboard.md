@@ -9,7 +9,7 @@ Los administradores también tienen **Equipo**, con el seguimiento de cada quien
 
 ## Mis pendientes
 
-Una sola lista con tres tipos de pendientes:
+Una sola lista con estos tipos de pendientes:
 
 - **Seguimientos**: los [[prospecto|prospectos]] tuyos cuyo día de *Próximo seguimiento*
   ya pasó sin que nadie registrara nada en el proyecto. Aparecen solos al empezar el
@@ -21,6 +21,9 @@ Una sola lista con tres tipos de pendientes:
   vencimiento. Cada uno dice **Cobro vencido**, el folio del proyecto (haz clic para abrir
   su **Cobro**), el cliente y el **Saldo** con su moneda; la **Fecha** en que venció y el
   **Atraso** en días naturales. Un proyecto de contado nunca aparece.
+- **Pendientes del proyecto** (solo administradores): un renglón por cada proyecto con
+  orden colocada que todavía tiene algo por hacer, con la lista de lo que le falta. Ver
+  [Pendientes del proyecto](#pendientes-del-proyecto).
 - **Pendientes libres**: lo que tú escribes, como *Mandarle al contador los estados de
   cuenta*. Muestran la descripción y la **Fecha** en que lo agregaste.
 
@@ -44,6 +47,40 @@ alta** del día 8 en adelante.
 La lista va de mayor a menor prioridad. Haz clic en el encabezado **Prioridad** para
 verla de menor a mayor, y otra vez para regresar. Dentro de la misma prioridad, el más
 antiguo va primero.
+
+### Pendientes del proyecto
+
+:::admin
+
+Desde que un proyecto pasa a **Orden colocada 100%**, aparece en tus pendientes como **un
+solo renglón** con todo lo que le falta, hasta que ya no falte nada (también cuando ya
+está *Cerrado · Ganado* pero falta algo del proveedor). Cada línea abre la sección donde
+se resuelve y **desaparece sola** al resolverse; no se completan a mano.
+
+| Línea | Prioridad |
+|---|---|
+| **Pagar a** un proveedor, con su saldo y vencimiento | Baja si vence en más de 5 días; Alta si vence en 5 días o menos; Muy alta vencido |
+| **Complemento de** un proveedor, por cada pago de factura P.P.D. sin complemento, con su límite (día 5 del mes siguiente) | Baja durante el mes; Alta desde los últimos 3 días hábiles del mes; Muy alta desde el día 5 |
+| **Entrega atrasada**: ya pasó el [tiempo de entrega](ordenes-de-compra.md#tiempo-de-entrega-del-proveedor) y la orden no está entregada | Alta de 1 a 4 días hábiles de atraso; Muy alta desde 5 |
+| **Proveedor en la lista negra del SAT** (presunto o definitivo) | Muy alta |
+| **Descuadre de costos** (el [cuadre de costos](ordenes-de-compra.md#cuadre-de-costos) lo marca) | Alta |
+| **Generar y confirmar la orden de compra al proveedor**, **Falta la factura de** un proveedor, **Marcar la entrega** | Media |
+| **Timbrar la factura**, **Emitir el complemento de pago al cliente** | Media |
+| **Cobrar** al cliente, con su saldo y vencimiento | Media si vence en más de 7 días o es de contado; Alta si vence en 7 días o menos; Muy alta vencido |
+
+Dentro del renglón van primero los **pagos a proveedores vencidos o que vencen en 5 días
+o menos**, y luego lo demás de mayor a menor prioridad. El renglón toma la prioridad de su
+línea más urgente.
+
+La línea de **lista negra** es la única que se puede quitar a mano: abre **Descartar**,
+escribe el motivo (p. ej. *Revisado con el contador: desvirtuado*) y haz clic en
+**Descartar aviso**. Queda en el historial del proyecto. Si después el SAT cambia el
+estatus del proveedor (p. ej. de presunto a definitivo), la línea vuelve a aparecer.
+
+Los días hábiles son de lunes a viernes sin los [días
+inhábiles](administracion.md#días-inhábiles).
+
+:::
 
 ### Agregar un pendiente
 

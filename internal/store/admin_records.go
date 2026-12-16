@@ -49,6 +49,7 @@ func (s *Store) DeleteProject(ctx context.Context, projectID int64) error {
 	steps := []struct{ what, query string }{
 		{"payments", `DELETE FROM payments WHERE project_id = ?1`},
 		{"deliveries", `DELETE FROM deliveries WHERE project_id = ?1`},
+		{"efos dismissals", `DELETE FROM efos_dismissals WHERE project_id = ?1`},
 		{"comprobante conceptos", `DELETE FROM comprobante_conceptos WHERE comprobante_id IN (SELECT id FROM comprobantes WHERE project_id = ?1)`},
 		{"comprobante events", `DELETE FROM comprobante_events WHERE comprobante_id IN (SELECT id FROM comprobantes WHERE project_id = ?1)`},
 		{"comprobante links", `UPDATE comprobantes SET related_id = NULL WHERE project_id = ?1`},

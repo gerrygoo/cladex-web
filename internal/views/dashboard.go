@@ -39,6 +39,7 @@ type PendienteItem struct {
 	Period    *store.SeguimientoPeriod
 	Pendiente *store.Pendiente
 	Cobro     *CobroVencido
+	Ops       *OpsRow
 }
 
 // CobroVencido is a proyecto of the vendedor's whose días de crédito ran out with
@@ -66,6 +67,8 @@ func (it PendienteItem) Priority() string {
 		return it.Period.Priority()
 	case it.Cobro != nil:
 		return it.Cobro.Priority()
+	case it.Ops != nil:
+		return it.Ops.Priority()
 	}
 	return it.Pendiente.Priority
 }
@@ -78,6 +81,9 @@ func (it PendienteItem) since() string {
 	}
 	if it.Cobro != nil {
 		return it.Cobro.States.DueOn
+	}
+	if it.Ops != nil {
+		return it.Ops.Project.OC.Date
 	}
 	if t, ok := parseStoredTime(it.Pendiente.CreatedAt); ok {
 		return t.UTC().Format(time.RFC3339)

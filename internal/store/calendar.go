@@ -206,14 +206,21 @@ type Calendar struct {
 	nonWorking map[string]bool
 }
 
-// LoadCalendar reads the calendar for the years from..to (inclusive).
-func (s *Store) LoadCalendar(ctx context.Context, from, to int) (Calendar, error) {
+// OfficialCalendar is the calendar of the years from..to with only the official
+// holidays, as if no admin had changed anything.
+func OfficialCalendar(from, to int) Calendar {
 	cal := Calendar{nonWorking: map[string]bool{}}
 	for y := from; y <= to; y++ {
 		for _, h := range OfficialHolidays(y) {
 			cal.nonWorking[h.Day] = true
 		}
 	}
+	return cal
+}
+
+// LoadCalendar reads the calendar for the years from..to (inclusive).
+func (s *Store) LoadCalendar(ctx context.Context, from, to int) (Calendar, error) {
+	cal := OfficialCalendar(from, to)
 	changes, err := s.calendarChanges(ctx, fmt.Sprintf("%04d-01-01", from), fmt.Sprintf("%04d-12-31", to))
 	if err != nil {
 		return Calendar{}, err
