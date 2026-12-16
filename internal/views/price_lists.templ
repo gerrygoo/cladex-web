@@ -37,15 +37,15 @@ type PriceListBuilder struct {
 	// carries it: otherwise the next post would re-read the margin from the percentage,
 	// which is shown rounded, and change the prices (#85).
 	MarginEdited string
-	Rows             []PriceListRow
-	Totals           pricing.Totals
-	ShowKg           bool
+	Rows         []PriceListRow
+	Totals       pricing.Totals
+	ShowKg       bool
 	// Informative: a cotización informativa, whose Rows are the products picked; Picker
 	// offers the rest of the familia.
 	Informative bool
 	Picker      ProductPicker
-	ValidUntil       string
-	Error            string
+	ValidUntil  string
+	Error       string
 	// NoUnit are the SKUs without a unit: the list prints a bare quantity for them.
 	NoUnit []string
 }
@@ -189,173 +189,178 @@ templ PriceListBuilderPage(b PriceListBuilder, user *NavUser) {
 		if b.Lead != nil {
 			<p>Para el lead <a href={ templ.URL(leadPath(b.Lead.ID)) }>{ b.Lead.Label() }</a>; queda en su historial.</p>
 		}
-		@FormError(b.Error)
-		<form method="post" action="/listas-de-precios/nueva">
-			// Enter in a field submits through the form's first submit button: make it
-			// Recalcular, not a product's Quitar or Agregar.
-			<button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true">Recalcular</button>
-			if b.Informative {
-				<input type="hidden" name="doc" value={ store.PriceListInformative }/>
-			}
-			<input type="hidden" name="tipo" value={ strconv.FormatInt(b.Type.ID, 10) }/>
-			if b.Lead != nil {
-				<input type="hidden" name="lead" value={ strconv.FormatInt(b.Lead.ID, 10) }/>
-			}
-			<label>
-				Para
-				<input type="text" name="para" value={ b.Recipient } placeholder="p. ej. Juan Pérez · Eléctrica Norte"/>
-			</label>
-			// "Otro margen (%)" only shows while Otro margen is picked, except where the
-			// margin can also be typed as a price per kg (QCCS, QALC): there both fields
-			// always show, read-only for a menu option, as in the quote builder, whose
-			// margin.js keeps them in step (#85).
-			<div class="margin-controls" id="margin-controls" data-copper-cost={ b.Margin.KgCost }>
+		// A change of margin or of a quantity recalculates the prices in place (#98), as
+		// in a quote: htmx posts the form and swaps this block. Recalcular stays for
+		// browsers without JavaScript and for Enter.
+		<div id="price-list-builder" tabindex="-1" data-announce={ "Precios recalculados. Total: " + b.Totals.Total.String() }>
+			@FormError(b.Error)
+			<form method="post" action="/listas-de-precios/nueva">
+				// Enter in a field submits through the form's first submit button: make it
+				// Recalcular, not a product's Quitar or Agregar.
+				<button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true">Recalcular</button>
+				if b.Informative {
+					<input type="hidden" name="doc" value={ store.PriceListInformative }/>
+				}
+				<input type="hidden" name="tipo" value={ strconv.FormatInt(b.Type.ID, 10) }/>
+				if b.Lead != nil {
+					<input type="hidden" name="lead" value={ strconv.FormatInt(b.Lead.ID, 10) }/>
+				}
 				<label>
-					Margen
-					<select name="margin_option_id" id="margin-select">
-						if b.Margin.NoneChosen && !b.Margin.Custom {
-							<option value="" selected>— Elige un margen —</option>
-						}
-						for _, c := range b.Margin.Choices {
-							<option value={ marginChoiceValue(c.ID) } data-pct={ c.Pct } selected?={ c.Selected && !b.Margin.Custom }>{ c.Label }</option>
-						}
-						<option value={ CustomMarginValue } selected?={ b.Margin.Custom }>{ b.Margin.CustomOptionLabel() }</option>
-					</select>
+					Para
+					<input type="text" id="para" name="para" value={ b.Recipient } placeholder="p. ej. Juan Pérez · Eléctrica Norte"/>
 				</label>
-				<span id="margin-custom" hidden?={ !b.Margin.Custom && !b.Margin.HasKgPrice }>
-					<input type="hidden" name="margin_edited" id="margin-edited" value={ b.MarginEdited }/>
+				// "Otro margen (%)" only shows while Otro margen is picked, except where the
+				// margin can also be typed as a price per kg (QCCS, QALC): there both fields
+				// always show, read-only for a menu option, as in the quote builder, whose
+				// margin.js keeps them in step (#85).
+				<div class="margin-controls" id="margin-controls" data-copper-cost={ b.Margin.KgCost }>
 					<label>
-						if b.Margin.HasKgPrice {
-							Margen (%)
-						} else {
-							Otro margen (%)
-						}
-						<input type="text" inputmode="decimal" name="margin_pct" id="margin-pct" value={ customPctValue(b.Margin) } size="6" readonly?={ !b.Margin.Custom }/>
-					</label>
-					if b.Margin.HasKgPrice {
-						<label>
-							{ b.Margin.KgPriceLabel() }
-							<input type="text" inputmode="decimal" name="copper_price" id="copper-price" value={ b.Margin.KgPrice } size="9" readonly?={ !b.Margin.Custom }/>
-						</label>
-					}
-				</span>
-				if b.Margin.KgPriceHint != "" {
-					<p class="hint">{ b.Margin.KgPriceHint }</p>
-				}
-				if b.Margin.Error != "" {
-					<p class="error">{ b.Margin.Error }</p>
-				}
-			</div>
-			if b.AsksDeliveryTime {
-				<label>
-					Tiempo de entrega
-					<input type="text" name="delivery_time" value={ b.DeliveryTime } placeholder="p. ej. 3 a 4 semanas"/>
-				</label>
-			}
-			<p>Precios en pesos (MXN), vigentes hasta el <strong>{ dateText(b.ValidUntil) }</strong>.</p>
-			if len(b.NoUnit) > 0 && !b.ShowKg {
-				<p class="hint">Sin unidad en el catálogo, el PDF no dice si es metro, pieza o caja: { strings.Join(b.NoUnit, ", ") }. Un administrador la pone en Productos.</p>
-			}
-			<div class="table-scroll">
-				<table class={ templ.KV("kg-lines", b.ShowKg) }>
-					<thead>
-						<tr>
-							<th class="num">Partida</th>
-							<th>Producto</th>
-							if b.ShowKg {
-								<th class="num">Cantidad (m)</th>
-								<th class="num">Kg por metro</th>
-								<th class="num">Kg</th>
-							} else {
-								<th class="num">Cantidad</th>
+						Margen
+						<select name="margin_option_id" id="margin-select" { priceListRecalc("change delay:20ms")... }>
+							if b.Margin.NoneChosen && !b.Margin.Custom {
+								<option value="" selected>— Elige un margen —</option>
 							}
-							<th class="num">Precio unitario</th>
-							<th class="num">Total</th>
-						</tr>
-					</thead>
-					<tbody>
-						if len(b.Rows) == 0 {
+							for _, c := range b.Margin.Choices {
+								<option value={ marginChoiceValue(c.ID) } data-pct={ c.Pct } selected?={ c.Selected && !b.Margin.Custom }>{ c.Label }</option>
+							}
+							<option value={ CustomMarginValue } selected?={ b.Margin.Custom }>{ b.Margin.CustomOptionLabel() }</option>
+						</select>
+					</label>
+					<span id="margin-custom" hidden?={ !b.Margin.Custom && !b.Margin.HasKgPrice }>
+						<input type="hidden" name="margin_edited" id="margin-edited" value={ b.MarginEdited }/>
+						<label>
+							if b.Margin.HasKgPrice {
+								Margen (%)
+							} else {
+								Otro margen (%)
+							}
+							<input type="text" inputmode="decimal" name="margin_pct" id="margin-pct" value={ customPctValue(b.Margin) } size="6" readonly?={ !b.Margin.Custom } { priceListRecalc("change")... }/>
+						</label>
+						if b.Margin.HasKgPrice {
+							<label>
+								{ b.Margin.KgPriceLabel() }
+								<input type="text" inputmode="decimal" name="copper_price" id="copper-price" value={ b.Margin.KgPrice } size="9" readonly?={ !b.Margin.Custom } { priceListRecalc("change")... }/>
+							</label>
+						}
+					</span>
+					if b.Margin.KgPriceHint != "" {
+						<p class="hint">{ b.Margin.KgPriceHint }</p>
+					}
+					if b.Margin.Error != "" {
+						<p class="error">{ b.Margin.Error }</p>
+					}
+				</div>
+				if b.AsksDeliveryTime {
+					<label>
+						Tiempo de entrega
+						<input type="text" id="delivery-time" name="delivery_time" value={ b.DeliveryTime } placeholder="p. ej. 3 a 4 semanas"/>
+					</label>
+				}
+				<p>Precios en pesos (MXN), vigentes hasta el <strong>{ dateText(b.ValidUntil) }</strong>.</p>
+				if len(b.NoUnit) > 0 && !b.ShowKg {
+					<p class="hint">Sin unidad en el catálogo, el PDF no dice si es metro, pieza o caja: { strings.Join(b.NoUnit, ", ") }. Un administrador la pone en Productos.</p>
+				}
+				<div class="table-scroll">
+					<table class={ templ.KV("kg-lines", b.ShowKg) }>
+						<thead>
 							<tr>
-								<td colspan="7">
-									if b.Informative {
-										Agrega abajo los productos que pidió.
-									} else {
-										Esta familia no tiene productos.
-									}
-								</td>
-							</tr>
-						}
-						for _, row := range b.Rows {
-							<tr class={ templ.KV("excluded", row.Excluded) }>
-								<td class="num">
-									if row.Priced != nil {
-										{ strconv.Itoa(row.Line + 1) }
-									}
-								</td>
-								<td>
-									{ row.Label }
-									if b.Informative {
-										<input type="hidden" name="producto" value={ strconv.FormatInt(row.ProductID, 10) }/>
-										<button type="submit" name="quitar" value={ strconv.FormatInt(row.ProductID, 10) } class="inline-button">Quitar<span class="visually-hidden">{ " " + row.Label }</span></button>
-									}
-									if row.Error != "" {
-										<p class="error">{ row.Error }</p>
-									} else if row.Priced != nil && row.Priced.Error != "" {
-										<p class="error">{ row.Priced.Error }</p>
-									}
-								</td>
-								<td class="num">
-									<span class="qty-unit">
-										<input type="text" inputmode="decimal" size="7" name={ "qty_" + strconv.FormatInt(row.ProductID, 10) } value={ row.Qty } aria-label={ "Cantidad de " + row.Label }/>
-										if !b.ShowKg && row.UnitCode != "" {
-											<span>{ row.UnitCode }</span>
-										}
-									</span>
-								</td>
+								<th class="num">Partida</th>
+								<th>Producto</th>
 								if b.ShowKg {
-									<td class="num">
-										if row.Priced != nil {
-											{ KgPerUnitText(*row.Priced) }
-										}
-									</td>
-									<td class="num">
-										if row.Priced != nil {
-											{ KgText(*row.Priced) }
-										}
-									</td>
+									<th class="num">Cantidad (m)</th>
+									<th class="num">Kg por metro</th>
+									<th class="num">Kg</th>
+								} else {
+									<th class="num">Cantidad</th>
 								}
-								<td class="num">
-									if row.Priced != nil && row.Priced.Error == "" {
-										{ row.Priced.UnitPriceMicros.ToCentavosHalfUp().String() }
-									}
-								</td>
-								<td class="num">
-									if row.Priced != nil && row.Priced.Error == "" {
-										{ row.Priced.LineTotal.String() }
-									} else if row.Excluded {
-										<small>
-											if b.Informative {
-												No va en la cotización
-											} else {
-												No va en la lista
-											}
-										</small>
-									}
-								</td>
+								<th class="num">Precio unitario</th>
+								<th class="num">Total</th>
 							</tr>
-						}
-					</tbody>
-					@quoteTotals(b.Totals, priceListTotalsLead(b.ShowKg), 0)
-				</table>
-			</div>
-			if b.Informative {
-				@informativeProducts(b.Picker)
-			} else {
-				<p class="hint">Cambia una cantidad (p. ej. 1,000 m) para que la lista muestre ese total; pon 0 para quitar un producto.</p>
-			}
-			<button type="submit">Recalcular</button>
-			<button type="submit" name="generar" value="1" class="primary">Generar PDF</button>
-		</form>
+						</thead>
+						<tbody>
+							if len(b.Rows) == 0 {
+								<tr>
+									<td colspan="7">
+										if b.Informative {
+											Agrega abajo los productos que pidió.
+										} else {
+											Esta familia no tiene productos.
+										}
+									</td>
+								</tr>
+							}
+							for _, row := range b.Rows {
+								<tr class={ templ.KV("excluded", row.Excluded) }>
+									<td class="num">
+										if row.Priced != nil {
+											{ strconv.Itoa(row.Line + 1) }
+										}
+									</td>
+									<td>
+										{ row.Label }
+										if b.Informative {
+											<input type="hidden" name="producto" value={ strconv.FormatInt(row.ProductID, 10) }/>
+											<button type="submit" name="quitar" value={ strconv.FormatInt(row.ProductID, 10) } class="inline-button">Quitar<span class="visually-hidden">{ " " + row.Label }</span></button>
+										}
+										if row.Error != "" {
+											<p class="error">{ row.Error }</p>
+										} else if row.Priced != nil && row.Priced.Error != "" {
+											<p class="error">{ row.Priced.Error }</p>
+										}
+									</td>
+									<td class="num">
+										<span class="qty-unit">
+											<input type="text" inputmode="decimal" size="7" id={ "qty-" + strconv.FormatInt(row.ProductID, 10) } name={ "qty_" + strconv.FormatInt(row.ProductID, 10) } value={ row.Qty } aria-label={ "Cantidad de " + row.Label } { priceListRecalc("change")... }/>
+											if !b.ShowKg && row.UnitCode != "" {
+												<span>{ row.UnitCode }</span>
+											}
+										</span>
+									</td>
+									if b.ShowKg {
+										<td class="num">
+											if row.Priced != nil {
+												{ KgPerUnitText(*row.Priced) }
+											}
+										</td>
+										<td class="num">
+											if row.Priced != nil {
+												{ KgText(*row.Priced) }
+											}
+										</td>
+									}
+									<td class="num">
+										if row.Priced != nil && row.Priced.Error == "" {
+											{ row.Priced.UnitPriceMicros.ToCentavosHalfUp().String() }
+										}
+									</td>
+									<td class="num">
+										if row.Priced != nil && row.Priced.Error == "" {
+											{ row.Priced.LineTotal.String() }
+										} else if row.Excluded {
+											<small>
+												if b.Informative {
+													No va en la cotización
+												} else {
+													No va en la lista
+												}
+											</small>
+										}
+									</td>
+								</tr>
+							}
+						</tbody>
+						@quoteTotals(b.Totals, priceListTotalsLead(b.ShowKg), 0)
+					</table>
+				</div>
+				if b.Informative {
+					@informativeProducts(b.Picker)
+				} else {
+					<p class="hint">Cambia una cantidad (p. ej. 1,000 m) para que la lista muestre ese total; pon 0 para quitar un producto. Los precios se recalculan solos.</p>
+				}
+				<button type="submit">Recalcular</button>
+				<button type="submit" name="generar" value="1" class="primary">Generar PDF</button>
+			</form>
+		</div>
 		<script src={ Asset("margin.js") } defer></script>
 	}
 }
@@ -404,6 +409,19 @@ templ informativeProducts(picker ProductPicker) {
 			}
 		</div>
 	</section>
+}
+
+// priceListRecalc recalculates a price list in place when trigger fires on a margin or
+// quantity field (#98): htmx posts the whole form and swaps #price-list-builder from the
+// page that comes back.
+func priceListRecalc(trigger string) templ.Attributes {
+	return templ.Attributes{
+		"hx-post":    "/listas-de-precios/nueva",
+		"hx-trigger": trigger,
+		"hx-target":  "#price-list-builder",
+		"hx-select":  "#price-list-builder",
+		"hx-swap":    "outerHTML",
+	}
 }
 
 func priceListTotalsLead(kg bool) int {

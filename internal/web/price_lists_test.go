@@ -39,10 +39,18 @@ func TestPriceListForLead(t *testing.T) {
 		t.Fatalf("NewPage = %d:\n%s", rec.Code, body)
 	}
 	// #85: a Partida column, and "Otro margen (%)" hidden until Otro margen is picked.
-	for _, want := range []string{`<th class="num">Partida</th>`, `<span id="margin-custom" hidden>`, `id="margin-select"`, "margin.js"} {
+	// #98: the margin and each quantity recalculate the prices in place.
+	recalc := `hx-post="/listas-de-precios/nueva" hx-select="#price-list-builder" hx-swap="outerHTML" hx-target="#price-list-builder"`
+	for _, want := range []string{`<th class="num">Partida</th>`, `<span id="margin-custom" hidden>`, "margin.js",
+		`<div id="price-list-builder" tabindex="-1" data-announce="Precios recalculados. Total: $`,
+		`id="margin-select" ` + recalc + ` hx-trigger="change delay:20ms"`,
+		`id="qty-` + strconv.FormatInt(flatID, 10) + `" name="qty_` + strconv.FormatInt(flatID, 10) + `"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("NewPage missing %q", want)
 		}
+	}
+	if n := strings.Count(body, recalc+` hx-trigger="change"`); n < 3 { // the % field and both quantities
+		t.Errorf("%d fields recalculate on change, want at least 3", n)
 	}
 
 	form := func(extra url.Values) url.Values {
